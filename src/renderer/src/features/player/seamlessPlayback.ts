@@ -1,5 +1,8 @@
 import type { StreamPlayback } from '@shared/contracts/stream';
 import { attachPlayback } from './playbackSession';
+import { PlaybackHealth } from './playbackHealth';
+import { releaseBlockedDownload } from './flvTiming';
+import { AUTO_RECOVERY_RESET_MS } from './streamStall';
 
 const PREPARE_TIMEOUT_MS = 20_000;
 const MAX_RECOVERY_ATTEMPTS = 3;
@@ -28,7 +31,10 @@ function reservePreparation(start: () => void): () => void {
   };
 }
 
+type Preparation = 'replace' | 'retry' | 'resync';
+
 interface Session {
+  health: PlaybackHealth;
   video: HTMLVideoElement;
   source: StreamPlayback;
   dispose: () => void;
@@ -46,7 +52,7 @@ interface Options {
   onPreparing: () => void;
   onRecovering: (message: string) => void;
   onError: (message: string) => void;
-  onReplacementError: (message: string) => void;
+  onReplacementError: (message: string, needsReparse: boolean) => void;
   onPlayRejected: () => void;
 }
 
@@ -58,6 +64,7 @@ export class SeamlessPlayback {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private recoveryAttempts = 0;
   private healthySince: number | null = null;
+  private lastResyncAt = -Infinity;
   private generation = 0;
   private destroyed = false;
   private muted = true;
@@ -67,6 +74,10 @@ export class SeamlessPlayback {
     private readonly container: HTMLElement,
     private readonly options: Options,
   ) {}
+
+  get activeHealth(): PlaybackHealth | null {
+    return this.active?.health ?? null;
+  }
 
   setAudio(muted: boolean, volume: number): void {
     this.muted = muted;
@@ -90,12 +101,13 @@ export class SeamlessPlayback {
       previous.dispose();
     }
     if (!this.active) {
-      this.active = this.createSession(source, false);
+      this.lastResyncAt = -Infinity;
+      this.active = this.createSession(source, null);
       this.options.onVideo(this.active.video);
       this.options.onSource(source);
       this.setAudio(this.muted, this.volume);
     } else {
-      this.prepare(source, false);
+      this.prepare(source, 'replace');
     }
   }
 
@@ -111,12 +123,12 @@ export class SeamlessPlayback {
     release?.();
   }
 
-  private prepare(source: StreamPlayback, recovery: boolean): void {
+  private prepare(source: StreamPlayback, mode: Preparation): void {
     const generation = this.generation;
     this.options.onPreparing();
     this.cancelPreparation = reservePreparation(() => {
       if (this.destroyed || generation !== this.generation) return;
-      this.candidate = this.createSession(source, true, recovery);
+      this.candidate = this.createSession(source, mode);
     });
   }
 
@@ -141,15 +153,36 @@ export class SeamlessPlayback {
     this.options.onRecovering(message);
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (!this.destroyed && this.active === session) this.prepare(session.source, true);
+      if (!this.destroyed && this.active === session) this.prepare(session.source, 'retry');
     }, 400 * this.recoveryAttempts);
   }
 
-  private reject(session: Session, message: string, recovery: boolean): void {
+  private resync(session: Session, message: string): void {
+    const now = performance.now();
+    if (
+      this.destroyed ||
+      this.active !== session ||
+      !session.ready ||
+      this.options.isUserPaused() ||
+      this.cancelPreparation ||
+      this.retryTimer !== null
+    )
+      return;
+    // 同一地址再次异常时，交给房间级的限频重新解析。
+    if (now - this.lastResyncAt < AUTO_RECOVERY_RESET_MS) {
+      this.options.onReplacementError(message, true);
+      return;
+    }
+    this.lastResyncAt = now;
+    this.options.onRecovering(message);
+    this.prepare(session.source, 'resync');
+  }
+
+  private reject(session: Session, message: string, mode: Preparation | null): void {
     if (this.candidate !== session) return;
     this.cancelPending();
-    this.options.onReplacementError(message);
-    if (recovery && this.active) this.recover(this.active, message);
+    this.options.onReplacementError(message, mode === 'resync');
+    if (mode === 'retry' && this.active) this.recover(this.active, message);
   }
 
   private promote(session: Session): void {
@@ -176,7 +209,8 @@ export class SeamlessPlayback {
     release?.();
   }
 
-  private createSession(source: StreamPlayback, hidden: boolean, recovery = false): Session {
+  private createSession(source: StreamPlayback, mode: Preparation | null): Session {
+    const hidden = mode !== null;
     const video = document.createElement('video');
     video.className = 'video';
     video.playsInline = true;
@@ -186,15 +220,19 @@ export class SeamlessPlayback {
     this.container.appendChild(video);
     let disposed = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let connectionTimer: ReturnType<typeof setInterval> | undefined;
     let frame: number | undefined;
     let frameReady = false;
+    let previousTime: number | undefined;
     const session: Session = {
+      health: new PlaybackHealth((message) => this.resync(session, message)),
       video,
       source,
       ready: false,
       dispose: () => {},
       stopWaiting: () => {
         clearTimeout(timeout);
+        clearInterval(connectionTimer);
         if (frame !== undefined) video.cancelVideoFrameCallback(frame);
         frame = undefined;
       },
@@ -233,6 +271,8 @@ export class SeamlessPlayback {
       this.options.onPlaying();
     };
     const waiting = (): void => {
+      frameReady = false;
+      previousTime = undefined;
       if (current()) {
         this.healthySince = null;
         this.options.onWaiting();
@@ -265,31 +305,61 @@ export class SeamlessPlayback {
     };
     for (const [event, handler] of Object.entries(events)) video.addEventListener(event, handler);
     if (hidden) {
+      if (
+        source.format === 'flv' &&
+        performance.now() - this.lastResyncAt < AUTO_RECOVERY_RESET_MS
+      ) {
+        connectionTimer = setInterval(() => {
+          if (
+            this.active &&
+            this.candidate === session &&
+            video.readyState === 0 &&
+            !this.options.isUserPaused()
+          ) {
+            releaseBlockedDownload(this.active.video, video, source.url);
+          }
+        }, 2_500);
+      }
       if (typeof video.requestVideoFrameCallback === 'function') {
-        frame = video.requestVideoFrameCallback(() => {
+        const checkFrame: VideoFrameRequestCallback = (_, metadata) => {
           frame = undefined;
-          frameReady = true;
-          tryPromote();
-        });
+          if (disposed || this.candidate !== session) return;
+          if (!metadata) {
+            frameReady = true;
+          } else {
+            const valid = !video.seeking && Math.abs(video.currentTime - metadata.mediaTime) < 0.2;
+            frameReady =
+              valid &&
+              previousTime !== undefined &&
+              metadata.mediaTime > previousTime &&
+              video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+            previousTime = valid ? metadata.mediaTime : undefined;
+          }
+          if (!tryPromote()) frame = video.requestVideoFrameCallback(checkFrame);
+        };
+        frame = video.requestVideoFrameCallback(checkFrame);
       }
       timeout = setTimeout(
-        () => this.reject(session, '新直播流加载超时，已保留原画面', recovery),
+        () => this.reject(session, '新直播流加载超时，已保留原画面', mode),
         PREPARE_TIMEOUT_MS,
       );
     }
     const fail = (message: string): void => {
       if (disposed) return;
-      if (this.candidate === session) this.reject(session, message, recovery);
+      if (this.candidate === session) this.reject(session, message, mode);
       else this.recover(session, message);
     };
     const detach = attachPlayback(video, source, {
       // The hidden video decodes muted even while the visible player is paused.
       isUserPaused: () => this.active === session && this.options.isUserPaused(),
       onRecoveryRequired: fail,
+      onAudioGap: (gap) => {
+        if (current()) session.health.audioGap(performance.now(), gap, this.options.isUserPaused());
+      },
       onError: fail,
       onPlayRejected: () => {
         if (this.candidate === session)
-          this.reject(session, '新直播流无法自动播放，已保留原画面', recovery);
+          this.reject(session, '新直播流无法自动播放，已保留原画面', mode);
         else if (current()) this.options.onPlayRejected();
       },
     });

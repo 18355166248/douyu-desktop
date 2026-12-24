@@ -2,13 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { StreamPlayback } from '@shared/contracts/stream';
 import { SeamlessPlayback } from './seamlessPlayback';
+import type { PlaybackHealth } from './playbackHealth';
 import { resumeLivePlayback } from './resumeLivePlayback';
 
 interface PlaybackState {
+  health: PlaybackHealth | null;
   activePlayback: StreamPlayback | null;
   isReady: boolean;
   preparing: boolean;
   replacementError: string | null;
+  needsReparse: boolean;
   videoRevision: number;
   isPlaying: boolean;
   userPaused: boolean;
@@ -21,10 +24,12 @@ interface PlaybackState {
 }
 
 const initialState: PlaybackState = {
+  health: null,
   activePlayback: null,
   isReady: false,
   preparing: false,
   replacementError: null,
+  needsReparse: false,
   videoRevision: 0,
   isPlaying: false,
   userPaused: false,
@@ -59,13 +64,16 @@ export function useVideoPlayback(
       onVideo: (video) => {
         sessionRef.current += 1;
         videoRef.current = video;
+        const health = controller.activeHealth;
         if (video)
           setState((previous) => ({
             ...previous,
+            health,
             preparing: false,
             recovering: false,
             error: null,
             replacementError: null,
+            needsReparse: false,
             playBlocked: false,
             videoRevision: previous.videoRevision + 1,
           }));
@@ -86,6 +94,7 @@ export function useVideoPlayback(
           preparing: true,
           recovering: true,
           replacementError: null,
+          needsReparse: false,
         })),
       onError: (error) =>
         setState((previous) => ({
@@ -95,10 +104,11 @@ export function useVideoPlayback(
           preparing: false,
           recovering: false,
         })),
-      onReplacementError: (message) =>
+      onReplacementError: (message, needsReparse) =>
         setState((previous) => ({
           ...previous,
           replacementError: message,
+          needsReparse,
           lastError: message,
           preparing: false,
           recovering: false,
@@ -132,6 +142,7 @@ export function useVideoPlayback(
       ...(sameRoom ? previous : initialState),
       error: null,
       replacementError: null,
+      needsReparse: false,
       playBlocked: false,
       userPaused: userPausedRef.current,
       reparses: sameRoom ? previous.reparses + 1 : 0,

@@ -5,9 +5,11 @@ import type { StreamPlayback } from '@shared/contracts/stream';
 import { useDialogFocus } from '../../lib/useDialogFocus';
 import { useDismissableLayer } from '../../lib/useDismissableLayer';
 import { bufferedAhead } from './playbackDiagnostics';
+import type { PlaybackHealth } from './playbackHealth';
 
 export function PlaybackDiagnostics({
   videoRef,
+  health,
   playback,
   status,
   reconnects,
@@ -16,6 +18,7 @@ export function PlaybackDiagnostics({
   onClose,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
+  health: PlaybackHealth | null;
   playback: StreamPlayback;
   status: string;
   reconnects: number;
@@ -24,22 +27,39 @@ export function PlaybackDiagnostics({
   onClose: () => void;
 }): React.JSX.Element {
   const panelRef = useDialogFocus();
-  const [sample, setSample] = useState({ buffer: 0, width: 0, height: 0 });
+  const [sample, setSample] = useState({
+    buffer: 0,
+    width: 0,
+    height: 0,
+    frames: 0,
+    dropped: 0,
+    lag: null as number | null,
+    gap: null as number | null,
+    waits: 0,
+    seeks: 0,
+  });
   useDismissableLayer({ open: true, modal: true, layerRef: panelRef, onClose });
   useEffect(() => {
     const sampleVideo = (): void => {
       const video = videoRef.current;
       if (!video) return;
+      const quality = video.getVideoPlaybackQuality();
       setSample({
         buffer: bufferedAhead(video),
         width: video.videoWidth,
         height: video.videoHeight,
+        frames: quality.totalVideoFrames,
+        dropped: quality.droppedVideoFrames,
+        lag: video.paused ? null : (health?.frameLagMs ?? null),
+        gap: health?.lastAudioGapMs ?? null,
+        waits: health?.waits ?? 0,
+        seeks: health?.seeks ?? 0,
       });
     };
     sampleVideo();
     const timer = window.setInterval(sampleVideo, 1_000);
     return () => window.clearInterval(timer);
-  }, [videoRef, playback]);
+  }, [videoRef, playback, health]);
 
   return createPortal(
     <div className="viewing-backdrop">
@@ -87,6 +107,27 @@ export function PlaybackDiagnostics({
             <dd>{reconnects} 次</dd>
           </div>
           <div>
+            <dt>画面相对播放时钟的滞后</dt>
+            <dd>{sample.lag === null ? '等待采样' : sample.lag + ' ms'}</dd>
+          </div>
+          <div>
+            <dt>丢帧数 / 总帧数</dt>
+            <dd>
+              {sample.dropped} / {sample.frames}（
+              {sample.frames ? ((100 * sample.dropped) / sample.frames).toFixed(2) : '0'}%）
+            </dd>
+          </div>
+          <div>
+            <dt>缓冲 / 跳转次数</dt>
+            <dd>
+              {sample.waits} / {sample.seeks}
+            </dd>
+          </div>
+          <div>
+            <dt>最近 FLV 音频时间戳异常</dt>
+            <dd>{sample.gap === null ? '未记录' : sample.gap + ' ms'}</dd>
+          </div>
+          <div>
             <dt>播放源更新</dt>
             <dd>{reparses} 次</dd>
           </div>
@@ -96,7 +137,7 @@ export function PlaybackDiagnostics({
           </div>
         </dl>
         <p>
-          缓冲仅表示当前播放位置之后已下载的连续内容。重连与播放源更新次数从本次打开房间开始累计。
+          画面滞后反映渲染进度，无法直接测量口型与声音的差值。帧数、缓冲、跳转与音频时间戳按当前连接统计。重连与播放源更新按本次打开房间累计。
         </p>
       </section>
     </div>,

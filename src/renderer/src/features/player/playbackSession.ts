@@ -1,12 +1,15 @@
 import type Hls from 'hls.js';
 import type mpegts from 'mpegts.js';
 import type { StreamPlayback } from '@shared/contracts/stream';
+import { observeFlvTiming } from './flvTiming';
+import type { AudioGap } from './playbackHealth';
 
 interface PlaybackSessionOptions {
   isUserPaused: () => boolean;
   onError: (message: string) => void;
   onRecovering?: (message: string) => void;
   onPlayRejected?: () => void;
+  onAudioGap?: (gap: AudioGap) => void;
   // A visible session can delegate recovery to a second media element.
   onRecoveryRequired?: (message: string) => void;
 }
@@ -21,6 +24,7 @@ export function attachPlayback(
   let failed = false;
   let hls: Hls | null = null;
   let flv: ReturnType<typeof mpegts.createPlayer> | null = null;
+  let stopTiming: (() => void) | undefined;
   let recoveryAttempts = 0;
   let recoverNativeError: (() => void) | null = null;
   let healthySince: number | null = null;
@@ -58,6 +62,8 @@ export function attachPlayback(
     if (video.currentTime - healthySince >= 10) recoveryAttempts = 0;
   };
   const destroyPlayers = (): void => {
+    stopTiming?.();
+    stopTiming = undefined;
     const currentHls = hls;
     hls = null;
     currentHls?.destroy();
@@ -212,6 +218,9 @@ export function attachPlayback(
         player.on(mpegts.Events.ERROR, reconnect);
         // 直播连接正常 EOF 也意味着后续没有数据，不能只监听 ERROR。
         player.on(mpegts.Events.LOADING_COMPLETE, reconnect);
+        if (options.onAudioGap) {
+          stopTiming = observeFlvTiming(mpegts, player, video, playback.url, options.onAudioGap);
+        }
         player.load();
         play();
       };

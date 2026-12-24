@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { hasStreamStalled } from './streamStall';
+import type { PlaybackHealth } from './playbackHealth';
 
 const CHECK_INTERVAL_MS = 1_000;
 const PROGRESS_EPSILON_SECONDS = 0.05;
@@ -16,6 +17,7 @@ export function useStreamStall(
   userPausedRef?: RefObject<boolean>,
   observeFrames = true,
   videoRevision = 0,
+  health: PlaybackHealth | null = null,
 ): StreamStallState {
   const [stalled, setStalled] = useState(false);
   const lastProgressAtRef = useRef(0);
@@ -43,17 +45,49 @@ export function useStreamStall(
     lastFrameAtRef.current = performance.now();
     let frameHandle: number | undefined;
     const supportsFrames = observeFrames && typeof video.requestVideoFrameCallback === 'function';
-    const onFrame = (): void => {
-      lastFrameAtRef.current = performance.now();
+    const onFrame: VideoFrameRequestCallback = (_, metadata) => {
+      const now = performance.now();
+      lastFrameAtRef.current = now;
+      if (
+        health &&
+        metadata &&
+        !video.paused &&
+        !userPausedRef?.current &&
+        !video.seeking &&
+        video.readyState >= 3 &&
+        document.visibilityState === 'visible'
+      ) {
+        // 扣除渲染主线程延迟，避免把回调排队时间计入画面偏移。
+        const elapsed = Math.max(0, now - metadata.expectedDisplayTime);
+        const lagMs =
+          (video.currentTime - metadata.mediaTime) * 1000 - elapsed * video.playbackRate;
+        health.frame(now, metadata.mediaTime * 1000, Math.round(lagMs));
+      }
       frameHandle = video.requestVideoFrameCallback(onFrame);
     };
     if (supportsFrames) frameHandle = video.requestVideoFrameCallback(onFrame);
 
     // 后台的定时器可能完全不执行，不能依赖 check() 在不可见期间重置时钟。
-    const resetObservation = (): void => {
+    const resetObservation = (event: Event): void => {
+      if (event.type === 'play') health?.resume(performance.now());
+      else health?.reset();
       lastTimeRef.current = video.currentTime;
       dismiss();
     };
+    const interrupt = (event: Event): void => {
+      if (
+        video.paused ||
+        userPausedRef?.current ||
+        document.visibilityState !== 'visible' ||
+        video.currentTime <= 0 ||
+        (video.seeking && event.type === 'waiting')
+      )
+        return;
+      health?.interrupt(performance.now(), event.type === 'seeking');
+    };
+    health?.reset();
+    video.addEventListener('waiting', interrupt);
+    video.addEventListener('seeking', interrupt);
     document.addEventListener('visibilitychange', resetObservation);
     video.addEventListener('play', resetObservation);
     video.addEventListener('emptied', resetObservation);
@@ -92,12 +126,15 @@ export function useStreamStall(
     const timer = window.setInterval(check, CHECK_INTERVAL_MS);
     return () => {
       window.clearInterval(timer);
+      video.removeEventListener('waiting', interrupt);
+      video.removeEventListener('seeking', interrupt);
+      health?.reset();
       document.removeEventListener('visibilitychange', resetObservation);
       video.removeEventListener('play', resetObservation);
       video.removeEventListener('emptied', resetObservation);
       if (frameHandle !== undefined) video.cancelVideoFrameCallback(frameHandle);
     };
-  }, [dismiss, enabled, observeFrames, videoRef, userPausedRef, videoRevision]);
+  }, [dismiss, enabled, observeFrames, videoRef, userPausedRef, videoRevision, health]);
 
   return { stalled, dismiss };
 }

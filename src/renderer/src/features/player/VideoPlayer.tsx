@@ -80,7 +80,8 @@ export function VideoPlayer({
   const playbackState = useVideoPlayback(videoRef, playback, mediaContainerRef, muted, volume);
   const { isReady, isPlaying, userPaused, userPausedRef, error, togglePlayback, resumePlayback } =
     playbackState;
-  const reconnectMessage = resolveError ?? playbackState.replacementError ?? (isReady ? error : null);
+  const reconnectMessage =
+    resolveError ?? playbackState.replacementError ?? (isReady ? error : null);
   const wasReloadingRef = useRef(false);
   const autoRecoveredRef = useRef(false);
   const onReloadRef = useRef(onReload);
@@ -112,6 +113,7 @@ export function VideoPlayer({
     userPausedRef,
     playbackVisible,
     playbackState.videoRevision,
+    playbackState.health,
   );
   const { stalled: streamStalled, dismiss: dismissStall } = stall;
   const recoveryKey = `${playback.platform}:${playback.roomId}`;
@@ -156,7 +158,7 @@ export function VideoPlayer({
   useLayoutEffect(() => {
     // 播放器致命错误会关闭卡顿检测，必须同时进入有次数限制的重新解析。
     if (
-      (!streamStalled && !error) ||
+      (!streamStalled && !error && !playbackState.needsReparse) ||
       isReloading ||
       playbackState.recovering ||
       userPausedRef.current
@@ -183,6 +185,7 @@ export function VideoPlayer({
     dismissStall,
     error,
     isReloading,
+    playbackState.needsReparse,
     playbackState.recovering,
     recoveryKey,
     streamStalled,
@@ -626,6 +629,7 @@ export function VideoPlayer({
       {diagnosticsOpen ? (
         <PlaybackDiagnostics
           videoRef={videoRef}
+          health={playbackState.health}
           playback={playbackState.activePlayback ?? playback}
           status={playbackStatus}
           reconnects={playbackState.reconnects}
