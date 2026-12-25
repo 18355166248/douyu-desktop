@@ -206,7 +206,7 @@
 .is-compact-window .viewing-panel {
   padding: 14px;
 }
-@media (max-width: 1250px) {
+@media (max-width: 1390px) {
   .titlebar-brand {
     min-width: 42px;
     padding: 0 9px;
@@ -214,21 +214,54 @@
   .titlebar-brand-text {
     display: none;
   }
+}
+@media (max-width: 1620px) {
   .titlebar-app {
     gap: 3px;
   }
   .titlebar-button {
     width: 34px;
   }
-  .titlebar-immersive span,
-  .titlebar-form .history-anchor {
+  .titlebar-immersive span {
     display: none;
   }
   .titlebar .account-area.is-compact .account-text {
     display: none;
   }
-  .titlebar-form .room-field {
-    min-width: 140px;
+}
+@media (max-width: 1380px) {
+  .titlebar-form .history-anchor {
+    display: none;
+  }
+}
+@media (max-width: 1280px) {
+  .titlebar-tab {
+    padding: 0 5px;
+  }
+  .titlebar-task span:not(.task-running-dot),
+  .titlebar-scenes span,
+  .titlebar-add span {
+    display: none;
+  }
+  .titlebar .titlebar-scenes,
+  .titlebar-form .titlebar-add {
+    padding: 0 7px;
+  }
+  .layout-switch button {
+    padding: 0 5px;
+  }
+  .titlebar-count {
+    display: none;
+  }
+}
+@media (max-width: 1180px) {
+  .titlebar-tab > svg,
+  .layout-switch button svg {
+    display: none;
+  }
+  .titlebar-platform {
+    width: 55px;
+    padding: 0 5px;
   }
 }
 

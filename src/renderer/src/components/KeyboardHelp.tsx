@@ -8,7 +8,7 @@ export function KeyboardHelp(): React.JSX.Element {
         [`${primaryKey}+R / F5`, '首页刷新列表，直播重新连接当前房间，鱼吧刷新当前网页'],
         [`${primaryKey}+L`, '定位房间号 / 链接输入框'],
         [`${primaryKey}+N`, '新建副屏窗口'],
-        ['Esc', '关闭弹层或退出沉浸模式'],
+        ['Esc', '依次关闭弹层、换台、单路放大或沉浸模式'],
         ['? / F1', '打开设置中的快捷键说明'],
       ],
     },
@@ -19,6 +19,8 @@ export function KeyboardHelp(): React.JSX.Element {
         ['Space / K', '暂停 / 继续播放'],
         ['R', '重新连接当前房间'],
         ['F', '进入 / 退出沉浸模式'],
+        ['B / Tab', '打开或关闭快捷换台，Tab 在控件上保留焦点导航'],
+        ['双击画面', '放大当前一路或还原多屏，可在播放设置中关闭'],
       ],
     },
     {

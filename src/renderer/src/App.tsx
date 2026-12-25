@@ -16,6 +16,8 @@ import { MAX_SEARCH_ROWS, stepSearchHighlight } from './features/home/homeSearch
 import { useFollowedRooms } from './features/home/useFollowedRooms';
 import { useRoomSearch } from './features/home/useRoomSearch';
 import { useSpecialFollows } from './features/home/useSpecialFollows';
+import { QuickSwitch, stationGroups, type Station } from './features/player/QuickSwitch';
+import { useMainPlayback, useMainPreferences } from './features/player/useMainPlayback';
 import { EmptyStage } from './features/player/EmptyStage';
 import { StreamGrid } from './features/player/StreamGrid';
 import {
@@ -39,7 +41,13 @@ import { ViewingScenesPanel } from './features/player/ViewingScenesPanel';
 import { newRoomOptions, preferredQuality } from './features/player/playbackPreferences';
 import { ReplaceRoomPanel } from './features/player/ReplaceRoomPanel';
 import type { StreamResolveOptions } from './features/player/useStreamGrid';
-import { getWorkspaceShortcut, isEditableTarget, primaryKey, primaryAria } from './lib/keyboard';
+import {
+  getWorkspaceShortcut,
+  isEditableTarget,
+  isInteractiveTarget,
+  primaryKey,
+  primaryAria,
+} from './lib/keyboard';
 import { SettingsPanel } from './features/settings/SettingsPanel';
 import type { SettingsSection } from './features/settings/SettingsPanel';
 import { platformLabel, roomKey, streamKey } from './lib/streamIdentity';
@@ -79,6 +87,7 @@ export function App(): React.JSX.Element {
       }),
     [refetchAccounts],
   );
+  const grid = useStreamGrid();
   const {
     streams,
     isAdding,
@@ -91,12 +100,10 @@ export function App(): React.JSX.Element {
     setStreamOptions,
     removeStream,
     clearStreams,
-    toggleMute,
     toggleSolo,
-    setVolume,
     moveStream,
     replaceStream,
-  } = useStreamGrid();
+  } = grid;
   const latestStreams = useRef(streams);
   latestStreams.current = streams;
 
@@ -113,6 +120,18 @@ export function App(): React.JSX.Element {
   const [yubaOpened, setYubaOpened] = useState(false);
   const [splitShortcutPane, setSplitShortcutPane] = useState<'yuba' | 'live'>('yuba');
   const [layoutMode, setLayoutMode] = useState<StreamLayoutMode>(() => loadStreamLayoutMode());
+  const mainPreferences = useMainPreferences();
+  const [drawer, setDrawer] = useState(false);
+  const [pending, setPending] = useState<Station | null>(null);
+  const [zoom, setZoom] = useState<string | null>(null);
+  const [located, setLocated] = useState<{ key: string } | null>(null);
+  const dragged = useRef<Station | null>(null);
+  const zoomKey =
+    mainPreferences.preferences.zoom &&
+    streams.length > 1 &&
+    streams.some((entry) => streamKey(entry.playback) === zoom)
+      ? zoom
+      : null;
   const [mainStreamKey, setMainStreamKey] = useState<string | null>(null);
   const [danmakuKeywordsDirty, setDanmakuKeywordsDirty] = useState(false);
   const [isDanmakuSettingsOpen, setDanmakuSettingsOpen] = useState(false);
@@ -130,6 +149,14 @@ export function App(): React.JSX.Element {
     setActiveView(nextView);
     window.requestAnimationFrame(() => document.getElementById(`${nextView}-tab`)?.focus());
   }, [streams.length]);
+  useEffect(() => {
+    if (!liveVisible) {
+      setDrawer(false);
+      setPending(null);
+    }
+    if (!liveVisible || !zoomKey) setZoom(null);
+  }, [liveVisible, zoomKey]);
+
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [scenesOpen, setScenesOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -166,12 +193,12 @@ export function App(): React.JSX.Element {
   homeUpdatedAt.current = followed.updatedAt;
   useEffect(() => {
     if (
-      activeView === 'home' &&
+      (activeView === 'home' || drawer) &&
       homeUpdatedAt.current > 0 &&
       Date.now() - homeUpdatedAt.current > 60_000
     )
       void reloadFollowed();
-  }, [activeView, reloadFollowed]);
+  }, [activeView, drawer, reloadFollowed]);
   const refreshHome = useCallback(async (): Promise<void> => {
     if (homeRefreshRef.current) return;
     homeRefreshRef.current = true;
@@ -266,7 +293,10 @@ export function App(): React.JSX.Element {
       }
       if (event.key === 'Escape') {
         if (document.querySelector('.room-context-menu')) return;
-        setImmersive(false);
+        if (pending) setPending(null);
+        else if (drawer) setDrawer(false);
+        else if (zoomKey) setZoom(null);
+        else setImmersive(false);
         return;
       }
       if (
@@ -281,11 +311,18 @@ export function App(): React.JSX.Element {
         return;
       }
       if (
-        event.shiftKey ||
-        !liveVisible ||
-        event.key.toLowerCase() !== 'f' ||
-        streams.length === 0
-      )
+        liveVisible &&
+        !event.shiftKey &&
+        (!yubaSplit || splitShortcutPane === 'live') &&
+        (event.key.toLowerCase() === 'b' ||
+          (event.key === 'Tab' && !isInteractiveTarget(event.target)))
+      ) {
+        event.preventDefault();
+        setPending(null);
+        setDrawer((open) => !open);
+        return;
+      }
+      if (event.shiftKey || !liveVisible || event.key.toLowerCase() !== 'f' || streams.length === 0)
         return;
 
       event.preventDefault();
@@ -299,6 +336,11 @@ export function App(): React.JSX.Element {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [
     streams.length,
+    drawer,
+    pending,
+    zoomKey,
+    yubaSplit,
+    splitShortcutPane,
     settingsSection,
     scenesOpen,
     replaceKey,
@@ -325,7 +367,7 @@ export function App(): React.JSX.Element {
   }, [clearImmersiveExitTimer, hideImmersiveExit, isImmersive, showImmersiveExit]);
 
   const canAdd = canAddStream(streams.length);
-  const canSubmit = canAdd && roomId.trim().length > 0;
+  const canSubmit = roomId.trim().length > 0;
   const roomQuery = roomId.trim();
   // 房间号和直播间链接直接提交，其余输入按主播名/直播间标题去斗鱼搜索。
   const roomQueryIsDirect = /^\d+$/.test(roomQuery) || /[/:]/.test(roomQuery);
@@ -348,12 +390,59 @@ export function App(): React.JSX.Element {
     saveStreamLayoutMode(layoutMode);
   }, [layoutMode]);
 
+  const main = layoutMode === 'focus' && streams.length > 1 ? effectiveMainKey : null;
+  const linked = useMainPlayback(
+    grid,
+    mainPreferences.preferences,
+    main,
+    zoomKey,
+    liveVisible,
+    restoring || applyingQuality,
+  );
+  function closeDrawer() {
+    setDrawer(false);
+    setPending(null);
+    dragged.current = null;
+  }
+
+  async function replaceRoom(key: string, target: Pick<Station, 'platform' | 'roomId'>) {
+    const message = await replaceStream(
+      key,
+      newRoomOptions(target.platform, target.roomId, key !== effectiveMainKey),
+      (playback) => {
+        recordVisit({
+          platform: playback.platform,
+          roomId: playback.roomId,
+          title: playback.title,
+          anchorName: playback.anchorName,
+          cover: playback.cover,
+        });
+        const next = streamKey(playback);
+        setMainStreamKey((current) => (current === key ? next : current));
+        setZoom((current) => (current === key ? next : null));
+        setLocated({ key: next });
+        setPending(null);
+      },
+    );
+    return message === ADD_CANCELLED ? null : message;
+  }
+
+  async function switchRoom(key: string, room: Station) {
+    if (restoring || isAdding) return;
+    const message = await replaceRoom(key, room);
+    if (message) notify(message, 'error');
+  }
+
   // 关键词变化后旧的选中行不再有意义。
   useEffect(() => {
     setRoomSearchHighlight(-1);
   }, [roomId]);
 
-  async function handleAdd(targetPlatform: StreamPlatform, targetRoomId: string): Promise<void> {
+  async function handleAdd(
+    targetPlatform: StreamPlatform,
+    targetRoomId: string,
+    station?: Station,
+  ): Promise<void> {
     if (restoring) return;
     let target;
     try {
@@ -363,6 +452,17 @@ export function App(): React.JSX.Element {
       return;
     }
     setPlatform(target.platform);
+    const id = roomKey(target.platform, target.roomId);
+    if (streams.some((entry) => streamKey(entry.playback) === id)) {
+      locateRoom(id);
+      return;
+    }
+    if (!canAdd) {
+      setPending(station ?? { ...target, name: target.roomId, title: '' });
+      setDrawer(true);
+      showOpenedRoom();
+      return;
+    }
     const message = await addStream(
       newRoomOptions(target.platform, target.roomId, streams.length > 0),
       (playback) => {
@@ -381,6 +481,8 @@ export function App(): React.JSX.Element {
       return;
     }
     setRoomId('');
+    setZoom(null);
+    setPending(null);
     showOpenedRoom();
   }
 
@@ -389,13 +491,14 @@ export function App(): React.JSX.Element {
     setActiveView(showLiveWorkspace);
   }
 
+  function locateRoom(key: string) {
+    showOpenedRoom();
+    setPending(null);
+    setZoom(null);
+    setLocated({ key });
+  }
+
   function handleRoomQuickOpen(targetPlatform: StreamPlatform, targetRoomId: string): void {
-    if (
-      streams.some((entry) => streamKey(entry.playback) === roomKey(targetPlatform, targetRoomId))
-    ) {
-      showOpenedRoom();
-      return;
-    }
     void handleAdd(targetPlatform, targetRoomId);
   }
 
@@ -416,7 +519,7 @@ export function App(): React.JSX.Element {
   function openSearchItem(item: RoomSearchItem): void {
     dismissRoomSearch();
     setRoomId('');
-    handleRoomQuickOpen(item.platform, item.roomId);
+    void handleAdd(item.platform, item.roomId, item);
   }
 
   function moveRoomSearchHighlight(step: 1 | -1): void {
@@ -461,6 +564,8 @@ export function App(): React.JSX.Element {
   );
 
   function handleClearStreams(): void {
+    closeDrawer();
+    setZoom(null);
     clearLastViewing();
     setLastViewing(null);
     setReplaceKey(null);
@@ -473,6 +578,7 @@ export function App(): React.JSX.Element {
   function handleRemoveStream(key: string): void {
     const isLast = streams.length === 1;
     removeStream(key);
+    setPending(null);
     if (isLast) {
       clearLastViewing();
       setLastViewing(null);
@@ -524,7 +630,7 @@ export function App(): React.JSX.Element {
   function addButtonLabel(): string {
     if (restoring) return '载入组合…';
     if (isAdding) return '解析中…';
-    if (!canAdd) return `已满 ${MAX_STREAMS} 路`;
+    if (!canAdd) return '换台';
     return streams.length > 0 ? '添加' : '播放';
   }
 
@@ -566,6 +672,8 @@ export function App(): React.JSX.Element {
 
   async function restoreViewing(scene: ViewingScene): Promise<void> {
     const token = ++restoreToken.current;
+    closeDrawer();
+    setZoom(null);
     clearStreams();
     setRestoring(true);
     setScenesOpen(false);
@@ -665,7 +773,10 @@ export function App(): React.JSX.Element {
                 type="button"
                 className={layoutMode === 'even' ? 'is-active' : ''}
                 aria-pressed={layoutMode === 'even'}
-                onClick={() => setLayoutMode('even')}
+                onClick={() => {
+                  setZoom(null);
+                  setLayoutMode('even');
+                }}
                 title="所有直播间等分屏幕"
               >
                 <Icon name="layoutGrid" size={13} /> 均分
@@ -674,7 +785,10 @@ export function App(): React.JSX.Element {
                 type="button"
                 className={layoutMode === 'focus' ? 'is-active' : ''}
                 aria-pressed={layoutMode === 'focus'}
-                onClick={() => setLayoutMode('focus')}
+                onClick={() => {
+                  setZoom(null);
+                  setLayoutMode('focus');
+                }}
                 title="主直播间占大画面，其他直播间分剩余区域"
               >
                 <Icon name="mainView" size={13} /> 主画面
@@ -683,6 +797,20 @@ export function App(): React.JSX.Element {
           ) : null}
         </div>
 
+        {liveVisible && (
+          <button
+            type="button"
+            className="btn ghost titlebar-switch"
+            aria-label="快捷换台"
+            aria-expanded={drawer}
+            aria-controls="quick-switch"
+            title="快捷换台（B / Tab）"
+            onClick={() => (drawer ? closeDrawer() : setDrawer(true))}
+          >
+            <Icon name="replaceRoom" size={15} />
+            <span>换台</span>
+          </button>
+        )}
         <form
           className="titlebar-form"
           onSubmit={(event) => {
@@ -760,10 +888,12 @@ export function App(): React.JSX.Element {
           <button
             type="submit"
             className="btn primary titlebar-add"
+            title={addButtonLabel()}
+            aria-label={addButtonLabel()}
             disabled={restoring || isAdding || !canSubmit}
           >
             <Icon name={addButtonIcon()} size={15} />
-            {addButtonLabel()}
+            <span>{addButtonLabel()}</span>
           </button>
 
           {streams.length > 0 || isAdding || restoring ? (
@@ -776,10 +906,12 @@ export function App(): React.JSX.Element {
         <button
           type="button"
           className="btn ghost titlebar-scenes"
+          title="观看组合"
+          aria-label="观看组合"
           onClick={() => setScenesOpen(true)}
         >
           <Icon name="scenes" size={15} />
-          组合
+          <span>组合</span>
         </button>
 
         <button
@@ -915,16 +1047,30 @@ export function App(): React.JSX.Element {
                       !isDanmakuSettingsOpen
                     }
                     reloadingKeys={reloadingKeys}
-                    mutedRooms={mutedRooms}
+                    mutedRooms={linked.mutedRooms}
+                    mainDanmaku={Boolean(main && mainPreferences.preferences.danmaku)}
+                    onPreview={linked.preview}
+                    zoomKey={zoomKey}
+                    located={located}
+                    onZoom={(key) => {
+                      if (mainPreferences.preferences.zoom && streams.length > 1)
+                        setZoom(zoomKey === key ? null : key);
+                    }}
+                    onStationDrop={(key, id) => {
+                      const room = dragged.current;
+                      dragged.current = null;
+                      if (room && id === roomKey(room.platform, room.roomId))
+                        void switchRoom(key, room);
+                    }}
                     volumes={volumes}
                     soloKey={soloKey}
                     onReload={handleReload}
                     onOptionsChange={handleStreamOptionsChange}
                     onRemove={handleRemoveStream}
                     onSetMain={setMainStreamKey}
-                    onToggleMute={toggleMute}
+                    onToggleMute={linked.toggleMute}
                     onToggleSolo={toggleSolo}
-                    onVolumeChange={setVolume}
+                    onVolumeChange={linked.setVolume}
                     onOpenDanmakuSettings={() => setDanmakuSettingsOpen(true)}
                     onToggleImmersive={toggleImmersive}
                     onRequestAdd={focusRoomInput}
@@ -933,6 +1079,24 @@ export function App(): React.JSX.Element {
                   />
                 )}
               </div>
+              {liveVisible && drawer && (
+                <QuickSwitch
+                  groups={stationGroups(followed.rooms, special.entries, roomHistory)}
+                  streams={streams}
+                  pending={pending}
+                  refreshing={isHomeRefreshing || followed.loading}
+                  busy={restoring || isAdding || reloadingKeys.length > 0}
+                  error={followed.error || special.error}
+                  onRefresh={() => void refreshHome()}
+                  onSelect={(room) => void handleAdd(room.platform, room.roomId, room)}
+                  onReplace={(key, room) => void switchRoom(key, room)}
+                  onClose={closeDrawer}
+                  onCancel={() => setPending(null)}
+                  onDrag={(room) => {
+                    dragged.current = room;
+                  }}
+                />
+              )}
             </section>
           </div>
         </main>
@@ -953,7 +1117,12 @@ export function App(): React.JSX.Element {
       ) : null}
 
       {isTaskOpen ? (
-        <div className="task-modal-backdrop" role="dialog" aria-modal="true" aria-label="签到与领取">
+        <div
+          className="task-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="签到与领取"
+        >
           <TaskPanel
             hasAccount={Boolean(activeAccount && activeAccount.status === 'active')}
             onClose={() => setTaskOpen(false)}
@@ -963,6 +1132,7 @@ export function App(): React.JSX.Element {
 
       {settingsSection ? (
         <SettingsPanel
+          mainPreferences={mainPreferences}
           section={settingsSection}
           onSectionChange={setSettingsSection}
           onClose={() => setSettingsSection(null)}
@@ -1020,23 +1190,7 @@ export function App(): React.JSX.Element {
           onReplace={async (input, selected) => {
             try {
               const target = parseRoomInput(input, selected);
-              const message = await replaceStream(
-                replaceKey,
-                newRoomOptions(target.platform, target.roomId, replaceKey !== effectiveMainKey),
-                (playback) => {
-                  recordVisit({
-                    platform: playback.platform,
-                    roomId: playback.roomId,
-                    title: playback.title,
-                    anchorName: playback.anchorName,
-                    ...(playback.cover ? { cover: playback.cover } : {}),
-                  });
-                  setMainStreamKey((current) =>
-                    current === replaceKey ? streamKey(playback) : current,
-                  );
-                },
-              );
-              return message === ADD_CANCELLED ? null : message;
+              return await replaceRoom(replaceKey, target);
             } catch (reason) {
               return reason instanceof Error ? reason.message : '替换失败';
             }

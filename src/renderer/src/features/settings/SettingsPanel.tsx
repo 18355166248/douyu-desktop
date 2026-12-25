@@ -6,6 +6,7 @@ import { KeyboardHelp } from '../../components/KeyboardHelp';
 import { useDialogFocus } from '../../lib/useDialogFocus';
 import { useToast } from '../../lib/toast';
 import { DanmakuSettingsPanel } from '../danmaku/DanmakuSettingsPanel';
+import type { useMainPreferences } from '../player/useMainPlayback';
 import { PlaybackSettings } from './PlaybackSettings';
 import { DevelopmentLog } from './DevelopmentLog';
 
@@ -18,6 +19,7 @@ const sections: Array<{ id: SettingsSection; label: string; icon: IconName }> = 
   { id: 'development-log', label: '开发日志', icon: 'history' },
 ];
 interface Props {
+  mainPreferences: ReturnType<typeof useMainPreferences>;
   section: SettingsSection;
   onSectionChange: (section: SettingsSection) => void;
   autoRestore: boolean;
@@ -28,6 +30,7 @@ interface Props {
   onClose: () => void;
 }
 export function SettingsPanel({
+  mainPreferences,
   section,
   onSectionChange,
   autoRestore,
@@ -113,7 +116,12 @@ export function SettingsPanel({
             <section hidden={section !== 'playback'} aria-label="播放与声音设置">
               <h3>播放与声音</h3>
               <p className="settings-intro">设置新房间的默认画质与声音。</p>
-              <PlaybackSettings busy={busy} hasRooms={hasRooms} onApplyQuality={onApplyQuality} />
+              <PlaybackSettings
+                mainPreferences={mainPreferences}
+                busy={busy}
+                hasRooms={hasRooms}
+                onApplyQuality={onApplyQuality}
+              />
             </section>
             <section hidden={section !== 'danmaku'} aria-label="弹幕配置">
               <DanmakuSettingsPanel embedded onClose={onClose} onDirtyChange={setKeywordsDirty} />

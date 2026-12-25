@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Icon } from '../../components/Icon';
 import { streamKey } from '../../lib/streamIdentity';
 import { PlayerTile } from './PlayerTile';
@@ -9,6 +9,12 @@ import type { StreamGridEntry, StreamResolveOptions } from './useStreamGrid';
 
 interface StreamGridProps {
   streams: StreamGridEntry[];
+  zoomKey: string | null;
+  located: { key: string } | null;
+  mainDanmaku: boolean;
+  onZoom: (key: string) => void;
+  onPreview: (key: string | null) => void;
+  onStationDrop: (key: string, id: string) => void;
   layoutMode: StreamLayoutMode;
   mainKey: string | null;
   immersive: boolean;
@@ -34,6 +40,12 @@ interface StreamGridProps {
 
 export function StreamGrid({
   streams,
+  zoomKey,
+  located,
+  mainDanmaku,
+  onZoom,
+  onPreview,
+  onStationDrop,
   layoutMode,
   mainKey,
   immersive,
@@ -67,13 +79,29 @@ export function StreamGrid({
   const underKeys = nonMainKeys.slice(3, 5);
   const firstEntry = streams[0];
   const firstKey = firstEntry ? streamKey(firstEntry.playback) : null;
+  useEffect(() => {
+    if (!located) return;
+    setActiveKey(located.key);
+    const tile = Array.from(document.querySelectorAll<HTMLElement>('.player-card')).find(
+      (node) => node.dataset.room === located.key,
+    );
+    tile?.scrollIntoView({ block: 'nearest' });
+    tile?.animate(
+      [
+        { outline: '3px solid #ff8a4c', outlineOffset: '-3px' },
+        { outline: '3px solid transparent', outlineOffset: '-3px' },
+      ],
+      { duration: 1400 },
+    );
+  }, [located]);
   const currentKey =
-    activeKey && streams.some((entry) => streamKey(entry.playback) === activeKey)
+    zoomKey ??
+    (activeKey && streams.some((entry) => streamKey(entry.playback) === activeKey)
       ? activeKey
-      : firstKey;
+      : firstKey);
 
   return (
-    <div className={`stream-grid is-${layout}`}>
+    <div className={`stream-grid is-${zoomKey ? 'single' : layout}`}>
       {streams.map((entry, index) => {
         const key = streamKey(entry.playback);
         const isMain = layoutMode === 'focus' && streams.length > 1 && key === mainKey;
@@ -87,10 +115,16 @@ export function StreamGrid({
         return (
           <PlayerTile
             key={key}
+            concealed={Boolean(zoomKey && key !== zoomKey)}
+            zoomed={zoomKey === key}
+            onZoom={() => onZoom(key)}
+            onPreview={(active) => onPreview(active ? key : null)}
+            onStationDrop={(id) => onStationDrop(key, id)}
+            suppressDanmaku={mainDanmaku && !zoomKey && !isMain}
             playback={entry.playback}
-            playbackVisible={playbackVisible}
+            playbackVisible={playbackVisible && (!zoomKey || key === zoomKey)}
             error={entry.error}
-            compact={streams.length > 1}
+            compact={streams.length > 1 && !zoomKey}
             immersive={immersive}
             isMain={isMain}
             {...(focusSlot ? { gridSlot: focusSlot } : {})}
@@ -99,14 +133,16 @@ export function StreamGrid({
             shortcutsEnabled={keyboardActive && currentKey === key}
             muted={mutedRooms[key] === true}
             volume={volumes[key] ?? DEFAULT_VOLUME}
-            quality={entry.options.quality}
+            quality={entry.linkedQuality ?? entry.options.quality}
             preferHls={entry.options.preferHls}
             isReloading={reloadingKeys.includes(key)}
             onActivate={() => setActiveKey(key)}
             onReload={() => onReload(key)}
             onOptionsChange={(patch) => onOptionsChange(key, patch)}
             onStop={() => onRemove(key)}
-            {...(layoutMode === 'focus' && !isMain ? { onSetMain: () => onSetMain(key) } : {})}
+            {...(!zoomKey && layoutMode === 'focus' && !isMain
+              ? { onSetMain: () => onSetMain(key) }
+              : {})}
             onToggleMute={() => onToggleMute(key)}
             onToggleSolo={() => onToggleSolo(key)}
             onVolumeChange={(volume) => onVolumeChange(key, volume)}
@@ -126,7 +162,7 @@ export function StreamGrid({
         );
       })}
 
-      {showEmptySlot ? (
+      {!zoomKey && showEmptySlot ? (
         <button
           type="button"
           className={`grid-slot${layout === 'focus-5' ? ' focus-under-slot' : ''}`}

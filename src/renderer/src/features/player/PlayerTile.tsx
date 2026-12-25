@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { StreamPlayback, StreamQuality } from '@shared/contracts/stream';
 import { Icon } from '../../components/Icon';
-import { platformLabel } from '../../lib/streamIdentity';
+import { platformLabel, streamKey } from '../../lib/streamIdentity';
 import { ClearBackpackButton } from './ClearBackpackButton';
 import { RoomAudience } from './RoomAudience';
 import { roomAudienceKey } from './useRoomAudience';
@@ -13,6 +13,12 @@ import { VideoPlayer } from './VideoPlayer';
 
 interface PlayerTileProps {
   playback: StreamPlayback;
+  concealed: boolean;
+  zoomed: boolean;
+  suppressDanmaku: boolean;
+  onZoom: () => void;
+  onPreview: (active: boolean) => void;
+  onStationDrop: (id: string) => void;
   playbackVisible?: boolean;
   isReloading: boolean;
   compact?: boolean;
@@ -45,6 +51,12 @@ interface PlayerTileProps {
 
 export function PlayerTile({
   playback,
+  concealed,
+  zoomed,
+  suppressDanmaku,
+  onZoom,
+  onPreview,
+  onStationDrop,
   playbackVisible = true,
   isReloading,
   compact = false,
@@ -95,15 +107,48 @@ export function PlayerTile({
       className={`player-card${compact ? ' is-compact' : ''}${isMain ? ' is-main' : ''}${
         gridSlot ? ` focus-slot-${gridSlot}` : ''
       }`}
-      onPointerEnter={onActivate}
+      data-room={streamKey(playback)}
+      hidden={concealed}
+      onPointerEnter={(event) => {
+        onActivate?.();
+        if (event.pointerType === 'mouse') onPreview(true);
+      }}
+      onPointerLeave={() => onPreview(false)}
+      onDoubleClick={(event) => {
+        if (
+          event.button === 0 &&
+          event.target instanceof Element &&
+          (event.target.matches('.video-shell') || event.target.closest('.video-media'))
+        )
+          onZoom();
+      }}
       onFocusCapture={onActivate}
       onDragOver={(event) => {
+        if (event.dataTransfer.types.includes('application/x-quick-station')) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+          event.currentTarget.classList.add('is-replace-target');
+          return;
+        }
         if (event.dataTransfer.types.includes('application/x-douyu-room')) {
           event.preventDefault();
           event.dataTransfer.dropEffect = 'move';
         }
       }}
+      onDragLeave={(event) => {
+        if (!(
+          event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+        ))
+          event.currentTarget.classList.remove('is-replace-target');
+      }}
       onDrop={(event) => {
+        event.currentTarget.classList.remove('is-replace-target');
+        const station = event.dataTransfer.getData('application/x-quick-station');
+        if (station) {
+          event.preventDefault();
+          onStationDrop(station);
+          return;
+        }
         const from = event.dataTransfer.getData('application/x-douyu-room');
         if (from) {
           event.preventDefault();
@@ -132,6 +177,16 @@ export function PlayerTile({
         ) : null}
 
         <div className="player-actions">
+          {zoomed && (
+            <button
+              className="icon-btn"
+              onClick={onZoom}
+              title="还原多屏（Esc）"
+              aria-label="还原多屏"
+            >
+              <Icon name="exitImmersive" size={17} />
+            </button>
+          )}
           {compact ? (
             <button
               type="button"
@@ -217,6 +272,7 @@ export function PlayerTile({
       )}
 
       <VideoPlayer
+        suppressDanmaku={suppressDanmaku}
         playback={playback}
         playbackVisible={playbackVisible}
         resolveError={error ?? null}

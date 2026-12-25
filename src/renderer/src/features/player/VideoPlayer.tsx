@@ -28,6 +28,7 @@ import type { StreamResolveOptions } from './useStreamGrid';
 interface VideoPlayerProps {
   playback: StreamPlayback;
   playbackVisible: boolean;
+  suppressDanmaku: boolean;
   resolveError: string | null;
   muted: boolean;
   volume: number;
@@ -54,6 +55,7 @@ interface VideoPlayerProps {
 export function VideoPlayer({
   playback,
   playbackVisible,
+  suppressDanmaku,
   resolveError,
   muted,
   volume,
@@ -375,7 +377,7 @@ export function VideoPlayer({
           reconnectToken={danmakuRevision + playbackState.reconnects}
           roomId={playback.roomId}
           platform={playback.platform}
-          suspended={!playbackVisible || userPaused}
+          suspended={suppressDanmaku || !playbackVisible || userPaused}
         />
 
         {autoRecovering && isReloading && !isReady ? (

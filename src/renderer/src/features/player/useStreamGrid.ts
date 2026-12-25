@@ -14,6 +14,7 @@ export interface StreamGridEntry {
   playback: StreamPlayback;
   error: string | null;
   options: StreamResolveOptions;
+  linkedQuality?: StreamQuality | undefined;
 }
 
 export interface StreamResolveOptions {
@@ -45,6 +46,8 @@ export interface UseStreamGridResult {
   removeStream: (key: string) => void;
   clearStreams: () => void;
   toggleMute: (key: string) => void;
+  setMuted: (key: string, muted: boolean) => void;
+  applyLinkedQuality: (key: string, quality: StreamQuality | null) => Promise<string | null>;
   toggleSolo: (key: string) => void;
   setVolume: (key: string, volume: number) => void;
   moveStream: (from: string, to: string) => void;
@@ -172,13 +175,29 @@ export function useStreamGrid(): UseStreamGridResult {
     }
   }
 
-  async function reloadStream(key: string, options?: StreamResolveOptions): Promise<string | null> {
+  function reloadStream(key: string, options?: StreamResolveOptions): Promise<string | null> {
+    return resolveAgain(key, options, undefined);
+  }
+
+  function applyLinkedQuality(key: string, quality: StreamQuality | null) {
+    return resolveAgain(key, undefined, quality);
+  }
+
+  async function resolveAgain(
+    key: string,
+    options: StreamResolveOptions | undefined,
+    linked: StreamQuality | null | undefined,
+  ): Promise<string | null> {
     const entry = streamsRef.current.find((item) => streamKey(item.playback) === key);
     if (!entry) return null;
     // 各房间独立恢复，避免多路同时断流时消耗了重试机会却没有发起请求。
     if (reloadingRef.current.has(key)) return '正在重新解析该房间，请稍候';
 
-    const effectiveOptions = options ?? entry.options;
+    const target = linked === undefined && !options ? entry.linkedQuality : linked;
+    const effectiveOptions = options ?? {
+      ...entry.options,
+      quality: target ?? entry.options.quality,
+    };
     updateStreams((current) =>
       current.map((item) => (streamKey(item.playback) === key ? { ...item, error: null } : item)),
     );
@@ -204,13 +223,14 @@ export function useStreamGrid(): UseStreamGridResult {
             ? {
                 ...item,
                 playback,
-                options: { ...effectiveOptions, quality: actualQuality },
+                options: target ? item.options : { ...effectiveOptions, quality: actualQuality },
+                linkedQuality: target ? actualQuality : undefined,
                 error: null,
               }
             : item,
         ),
       );
-      remember(key, {});
+      if (!target) remember(key, {});
       return null;
     } catch (error) {
       if (reloadingRef.current.get(key) !== request) return null;
@@ -270,11 +290,12 @@ export function useStreamGrid(): UseStreamGridResult {
       const muted = options.muted ?? preference?.muted ?? false;
       const volume =
         options.volume ?? preference?.volume ?? options.defaultVolume ?? DEFAULT_VOLUME;
-      const restored = mutedBeforeSoloRef.current
-        ? restoredMutedRooms(streamsRef.current.map((item) => streamKey(item.playback)))
-        : null;
-      mutedBeforeSoloRef.current = null;
-      setSoloKey(null);
+      const soloSnapshot = mutedBeforeSoloRef.current;
+      if (soloSnapshot) {
+        delete soloSnapshot[key];
+        soloSnapshot[nextKey] = muted;
+        setSoloKey((current) => (current === key ? nextKey : current));
+      }
       updateStreams((current) =>
         current.map((item) =>
           item.instanceId === entry.instanceId
@@ -291,9 +312,9 @@ export function useStreamGrid(): UseStreamGridResult {
         ),
       );
       setMutedRooms((current) => {
-        const next = { ...(restored ?? current) };
+        const next = { ...current };
         delete next[key];
-        return { ...next, [nextKey]: muted };
+        return { ...next, [nextKey]: soloSnapshot ? current[key] === true : muted };
       });
       setVolumes((current) => {
         const next = { ...current };
@@ -355,12 +376,12 @@ export function useStreamGrid(): UseStreamGridResult {
     setReloadingKeys([]);
   }
 
-  function toggleMute(key: string): void {
+  function setMuted(key: string, nextMuted: boolean): void {
     if (soloKey !== null) {
       setSoloKey(null);
       mutedBeforeSoloRef.current = null;
     }
-    const nextMuted = !(mutedRooms[key] ?? false);
+
     remember(key, {
       muted: nextMuted,
       ...(!nextMuted && (volumes[key] ?? DEFAULT_VOLUME) <= 0 ? { volume: DEFAULT_VOLUME } : {}),
@@ -438,7 +459,9 @@ export function useStreamGrid(): UseStreamGridResult {
     setStreamOptions,
     removeStream,
     clearStreams,
-    toggleMute,
+    toggleMute: (key) => setMuted(key, !mutedRooms[key]),
+    setMuted,
+    applyLinkedQuality,
     toggleSolo,
     setVolume,
     moveStream,
