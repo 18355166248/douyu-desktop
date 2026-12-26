@@ -115,6 +115,8 @@ export function StreamGrid({
         return (
           <PlayerTile
             key={key}
+            workspaceKeys={keyboardActive}
+            canReplay={key === (zoomKey ?? (layoutMode === 'focus' ? mainKey : firstKey))}
             concealed={Boolean(zoomKey && key !== zoomKey)}
             zoomed={zoomKey === key}
             onZoom={() => onZoom(key)}

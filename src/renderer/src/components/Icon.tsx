@@ -1,4 +1,7 @@
 import {
+  RotateCcw,
+  Scissors,
+  SquareStop,
   Keyboard,
   CalendarCheck,
   CalendarCheck2,
@@ -58,6 +61,10 @@ import type { SVGProps } from 'react';
 // 按操作语义命名，避免副屏、小窗、替换房间再次共用一个“网格”图标。
 // 显式导入使用到的组件，构建时可移除图标库中未使用的资源。
 const icons = {
+  backTen: RotateCcw,
+  forwardTen: RotateCw,
+  stopClip: SquareStop,
+  clip: Scissors,
   keyboard: Keyboard,
   live: MonitorPlay,
   tasks: CalendarCheck,

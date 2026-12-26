@@ -3,9 +3,11 @@ import type { RefObject } from 'react';
 import type { StreamPlayback } from '@shared/contracts/stream';
 import { SeamlessPlayback } from './seamlessPlayback';
 import type { PlaybackHealth } from './playbackHealth';
-import { resumeLivePlayback } from './resumeLivePlayback';
+import type { LiveReplay } from './liveReplay';
 
 interface PlaybackState {
+  audioAdvanceMs: number;
+  replay: LiveReplay | null;
   health: PlaybackHealth | null;
   activePlayback: StreamPlayback | null;
   isReady: boolean;
@@ -24,6 +26,8 @@ interface PlaybackState {
 }
 
 const initialState: PlaybackState = {
+  audioAdvanceMs: 0,
+  replay: null,
   health: null,
   activePlayback: null,
   isReady: false,
@@ -47,6 +51,7 @@ export function useVideoPlayback(
   containerRef: RefObject<HTMLDivElement | null>,
   muted: boolean,
   volume: number,
+  requestedAdvance?: RefObject<number | null>,
 ) {
   const userPausedRef = useRef(false);
   const roomRef = useRef<string | null>(null);
@@ -65,10 +70,14 @@ export function useVideoPlayback(
         sessionRef.current += 1;
         videoRef.current = video;
         const health = controller.activeHealth;
+        const audioAdvanceMs = controller.audioAdvanceMs;
+        const replay = controller.activeReplay;
         if (video)
           setState((previous) => ({
             ...previous,
             health,
+            audioAdvanceMs,
+            replay,
             preparing: false,
             recovering: false,
             error: null,
@@ -104,11 +113,12 @@ export function useVideoPlayback(
           preparing: false,
           recovering: false,
         })),
-      onReplacementError: (message, needsReparse) =>
+      onResync: (message) =>
+        setState((previous) => ({ ...previous, lastError: message, needsReparse: true })),
+      onReplacementError: (message) =>
         setState((previous) => ({
           ...previous,
           replacementError: message,
-          needsReparse,
           lastError: message,
           preparing: false,
           recovering: false,
@@ -147,12 +157,17 @@ export function useVideoPlayback(
       userPaused: userPausedRef.current,
       reparses: sameRoom ? previous.reparses + 1 : 0,
     }));
-    controllerRef.current?.setSource(playback);
-  }, [playback]);
+    controllerRef.current?.setSource(playback, requestedAdvance?.current ?? null);
+    if (requestedAdvance) requestedAdvance.current = null;
+  }, [playback, requestedAdvance]);
 
   useEffect(() => {
     controllerRef.current?.setAudio(muted, volume);
   }, [muted, volume]);
+
+  const dismissResync = useCallback((): void => {
+    setState((previous) => ({ ...previous, needsReparse: false }));
+  }, []);
 
   const togglePlayback = useCallback((): void => {
     const video = videoRef.current;
@@ -167,7 +182,7 @@ export function useVideoPlayback(
     userPausedRef.current = false;
     const session = sessionRef.current;
     setState((previous) => ({ ...previous, userPaused: false, playBlocked: false }));
-    resumeLivePlayback(video);
+    controllerRef.current?.activeReplay?.resume();
     void video.play().catch((error: unknown) => {
       if (
         sessionRef.current === session &&
@@ -182,9 +197,8 @@ export function useVideoPlayback(
   }, [state.playBlocked, videoRef]);
 
   const returnToLive = useCallback((): void => {
-    const video = videoRef.current;
-    if (video) resumeLivePlayback(video);
-  }, [videoRef]);
+    controllerRef.current?.activeReplay?.goLive();
+  }, []);
 
   /**
    * Drops the paused state and starts playback again. Used when the user asks
@@ -195,12 +209,12 @@ export function useVideoPlayback(
     setState((previous) => ({ ...previous, userPaused: false, playBlocked: false }));
     const video = videoRef.current;
     if (!video) return;
-    resumeLivePlayback(video);
+    controllerRef.current?.activeReplay?.goLive();
     void video.play().catch((error: unknown) => {
       if (error instanceof Error && error.name === 'NotAllowedError')
         setState((previous) => ({ ...previous, playBlocked: true, isPlaying: false }));
     });
   }, [videoRef]);
 
-  return { ...state, userPausedRef, togglePlayback, resumePlayback, returnToLive };
+  return { ...state, userPausedRef, togglePlayback, resumePlayback, returnToLive, dismissResync };
 }

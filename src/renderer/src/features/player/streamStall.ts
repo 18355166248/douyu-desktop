@@ -1,10 +1,5 @@
 export const STALL_TIMEOUT_MS = 8_000;
 
-/**
- * Once playback has been healthy for this long, allow another automatic
- * reload. This prevents a broken stream from reloading in a tight loop while
- * still recovering from a later freeze.
- */
 export const AUTO_RECOVERY_RESET_MS = 60_000;
 
 /**
@@ -26,6 +21,7 @@ export function hasStreamStalled(
  * whole renderer process instead, keyed by room.
  */
 const lastAutoRecoveryAt = new Map<string, number>();
+const lastResyncAt = new Map<string, number>();
 
 /** True when this room may recover itself again without hammering the resolver. */
 export function canAutoRecover(roomKey: string, now: number): boolean {
@@ -37,7 +33,20 @@ export function markAutoRecovered(roomKey: string, now: number): void {
   lastAutoRecoveryAt.set(roomKey, now);
 }
 
+// 已恢复播放时的预防性换流不能占用后续断流的恢复机会。
+export function canResync(roomKey: string, now: number): boolean {
+  const last = lastResyncAt.get(roomKey);
+  return (
+    canAutoRecover(roomKey, now) && (last === undefined || now - last >= AUTO_RECOVERY_RESET_MS)
+  );
+}
+
+export function markResynced(roomKey: string, now: number): void {
+  lastResyncAt.set(roomKey, now);
+}
+
 /** A manual reload re-arms the automatic recovery for that room. */
 export function clearAutoRecovered(roomKey: string): void {
   lastAutoRecoveryAt.delete(roomKey);
+  lastResyncAt.delete(roomKey);
 }

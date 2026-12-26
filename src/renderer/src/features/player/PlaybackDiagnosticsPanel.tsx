@@ -10,6 +10,10 @@ import type { PlaybackHealth } from './playbackHealth';
 export function PlaybackDiagnostics({
   videoRef,
   health,
+  audioAdvanceMs,
+  onAudioAdvance,
+  canCalibrate,
+  calibrationError,
   playback,
   status,
   reconnects,
@@ -19,6 +23,10 @@ export function PlaybackDiagnostics({
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   health: PlaybackHealth | null;
+  audioAdvanceMs: number;
+  onAudioAdvance: (ms: number) => void;
+  canCalibrate: boolean;
+  calibrationError: string | null;
   playback: StreamPlayback;
   status: string;
   reconnects: number;
@@ -27,6 +35,10 @@ export function PlaybackDiagnostics({
   onClose: () => void;
 }): React.JSX.Element {
   const panelRef = useDialogFocus();
+  const [advance, setAdvance] = useState(audioAdvanceMs);
+  useEffect(() => {
+    setAdvance(audioAdvanceMs);
+  }, [audioAdvanceMs]);
   const [sample, setSample] = useState({
     buffer: 0,
     width: 0,
@@ -35,6 +47,7 @@ export function PlaybackDiagnostics({
     dropped: 0,
     lag: null as number | null,
     gap: null as number | null,
+    adjusted: 0,
     waits: 0,
     seeks: 0,
   });
@@ -51,7 +64,8 @@ export function PlaybackDiagnostics({
         frames: quality.totalVideoFrames,
         dropped: quality.droppedVideoFrames,
         lag: video.paused ? null : (health?.frameLagMs ?? null),
-        gap: health?.lastAudioGapMs ?? null,
+        gap: health?.audio.lastGapMs ?? null,
+        adjusted: health?.audio.adjustedMs ?? 0,
         waits: health?.waits ?? 0,
         seeks: health?.seeks ?? 0,
       });
@@ -79,6 +93,50 @@ export function PlaybackDiagnostics({
         <p>
           房间 {playback.roomId} · {playback.anchorName || playback.title || '直播间'}
         </p>
+        <section className="audio-calibration" aria-label="音画校准">
+          <div className="audio-calibration-row">
+            <label>
+              声音提前
+              <select
+                value={advance}
+                disabled={!canCalibrate}
+                onChange={(event) => setAdvance(Number(event.currentTarget.value))}
+              >
+                {Array.from({ length: 21 }, (_, index) => index * 50).map((ms) => (
+                  <option key={ms} value={ms}>
+                    {ms} ms
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={!canCalibrate || advance === audioAdvanceMs}
+              onClick={() => onAudioAdvance(advance)}
+            >
+              应用
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={!canCalibrate || !audioAdvanceMs}
+              onClick={() => onAudioAdvance(0)}
+            >
+              恢复默认
+            </button>
+          </div>
+          <small role="status">
+            {calibrationError ? (
+              calibrationError
+            ) : (
+              <>
+                {audioAdvanceMs ? '当前声音提前 ' + audioAdvanceMs + ' ms。' : '当前未调整。'}
+                卡顿后仍不同步，可关闭面板后按 R 刷新。仅在声音持续落后时手动校准，本次播放有效。
+              </>
+            )}
+          </small>
+        </section>
         <dl className="playback-diagnostics-grid selectable">
           <div>
             <dt>当前状态</dt>
@@ -124,8 +182,10 @@ export function PlaybackDiagnostics({
             </dd>
           </div>
           <div>
-            <dt>最近 FLV 音频时间戳异常</dt>
-            <dd>{sample.gap === null ? '未记录' : sample.gap + ' ms'}</dd>
+            <dt>FLV 时间戳修正 / 近 90 秒净补帧</dt>
+            <dd>
+              {sample.gap === null ? '未记录' : sample.gap + ' ms / ' + sample.adjusted + ' ms'}
+            </dd>
           </div>
           <div>
             <dt>播放源更新</dt>
@@ -137,7 +197,7 @@ export function PlaybackDiagnostics({
           </div>
         </dl>
         <p>
-          画面滞后反映渲染进度，无法直接测量口型与声音的差值。帧数、缓冲、跳转与音频时间戳按当前连接统计。重连与播放源更新按本次打开房间累计。
+          画面滞后反映渲染进度。音频修正记录补帧和丢帧，无法直接测量口型与声音的差值。重连与播放源更新按本次打开房间累计。
         </p>
       </section>
     </div>,

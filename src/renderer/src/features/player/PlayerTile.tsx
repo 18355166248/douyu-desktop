@@ -13,6 +13,8 @@ import { VideoPlayer } from './VideoPlayer';
 
 interface PlayerTileProps {
   playback: StreamPlayback;
+  workspaceKeys: boolean;
+  canReplay: boolean;
   concealed: boolean;
   zoomed: boolean;
   suppressDanmaku: boolean;
@@ -51,6 +53,8 @@ interface PlayerTileProps {
 
 export function PlayerTile({
   playback,
+  workspaceKeys,
+  canReplay,
   concealed,
   zoomed,
   suppressDanmaku,
@@ -272,6 +276,8 @@ export function PlayerTile({
       )}
 
       <VideoPlayer
+        replayKeys={workspaceKeys && canReplay}
+        canReplay={canReplay}
         suppressDanmaku={suppressDanmaku}
         playback={playback}
         playbackVisible={playbackVisible}
@@ -287,6 +293,7 @@ export function PlayerTile({
         canSolo={canSolo}
         isSolo={isSolo}
         onReload={reloadPlaybackAndAudience}
+        onAutoReload={onReload}
         onToggleMute={onToggleMute}
         onToggleSolo={onToggleSolo}
         onVolumeChange={onVolumeChange}

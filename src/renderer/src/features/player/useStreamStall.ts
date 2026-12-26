@@ -85,8 +85,19 @@ export function useStreamStall(
         return;
       health?.interrupt(performance.now(), event.type === 'seeking');
     };
-    health?.reset();
+    const playing = (): void => {
+      if (
+        !video.paused &&
+        !userPausedRef?.current &&
+        !video.seeking &&
+        document.visibilityState === 'visible'
+      )
+        health?.playing(performance.now());
+    };
+    // 回看期间仍在下载直播数据，回到直播时再检查新缓冲中的音频修正。
+    health?.resume(performance.now());
     video.addEventListener('waiting', interrupt);
+    video.addEventListener('playing', playing);
     video.addEventListener('seeking', interrupt);
     document.addEventListener('visibilitychange', resetObservation);
     video.addEventListener('play', resetObservation);
@@ -127,6 +138,7 @@ export function useStreamStall(
     return () => {
       window.clearInterval(timer);
       video.removeEventListener('waiting', interrupt);
+      video.removeEventListener('playing', playing);
       video.removeEventListener('seeking', interrupt);
       health?.reset();
       document.removeEventListener('visibilitychange', resetObservation);

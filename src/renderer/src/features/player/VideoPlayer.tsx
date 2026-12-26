@@ -1,5 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useSyncExternalStore,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { RoomAudienceSnapshot } from '@shared/contracts/audience';
 import type { StreamPlayback, StreamQuality } from '@shared/contracts/stream';
 import { Icon } from '../../components/Icon';
@@ -14,10 +21,13 @@ import {
   STALL_TIMEOUT_MS,
   AUTO_RECOVERY_RESET_MS,
   canAutoRecover,
+  canResync,
   clearAutoRecovered,
   markAutoRecovered,
+  markResynced,
 } from './streamStall';
 import { useVideoPlayback } from './useVideoPlayback';
+import { ReplayControls } from './ReplayControls';
 import { PlaybackDiagnostics } from './PlaybackDiagnosticsPanel';
 import { LivePkPanel } from './LivePkPanel';
 import { useAutoHideControls } from './useAutoHideControls';
@@ -25,7 +35,12 @@ import { roomAudienceKey } from './useRoomAudience';
 import { useStreamStall } from './useStreamStall';
 import type { StreamResolveOptions } from './useStreamGrid';
 
+const noSubscription = () => () => {};
+const inactive = () => false;
+
 interface VideoPlayerProps {
+  replayKeys: boolean;
+  canReplay: boolean;
   playback: StreamPlayback;
   playbackVisible: boolean;
   suppressDanmaku: boolean;
@@ -42,6 +57,7 @@ interface VideoPlayerProps {
   /** 每次用户主动刷新（重解析/重连）自增，用来在刷新后恢复播放。 */
   resumeToken: number;
   onReload: () => void;
+  onAutoReload: () => void;
   onToggleMute: () => void;
   onToggleSolo: () => void;
   onVolumeChange: (volume: number) => void;
@@ -53,6 +69,8 @@ interface VideoPlayerProps {
 }
 
 export function VideoPlayer({
+  replayKeys,
+  canReplay,
   playback,
   playbackVisible,
   suppressDanmaku,
@@ -68,6 +86,7 @@ export function VideoPlayer({
   isSolo,
   resumeToken,
   onReload,
+  onAutoReload,
   onToggleMute,
   onToggleSolo,
   onVolumeChange,
@@ -79,15 +98,34 @@ export function VideoPlayer({
 }: VideoPlayerProps): React.JSX.Element {
   const videoRef = useRef<HTMLVideoElement>(null);
   const mediaContainerRef = useRef<HTMLDivElement>(null);
-  const playbackState = useVideoPlayback(videoRef, playback, mediaContainerRef, muted, volume);
+  // 校准随下一次解析成功的播放源一起生效，避免复用一次性直播地址。
+  const requestedAdvance = useRef<number | null>(null);
+  const playbackState = useVideoPlayback(
+    videoRef,
+    playback,
+    mediaContainerRef,
+    muted,
+    volume,
+    requestedAdvance,
+  );
+  useEffect(() => {
+    if (!isReloading) requestedAdvance.current = null;
+  }, [isReloading, resolveError]);
   const { isReady, isPlaying, userPaused, userPausedRef, error, togglePlayback, resumePlayback } =
     playbackState;
+  const timeline = playbackState.replay;
+  const replaying = useSyncExternalStore(
+    timeline?.subscribe ?? noSubscription,
+    timeline?.isActive ?? inactive,
+  );
+  useEffect(() => {
+    if (!canReplay && timeline?.isActive()) timeline.goLive();
+  }, [canReplay, timeline]);
   const reconnectMessage =
     resolveError ?? playbackState.replacementError ?? (isReady ? error : null);
   const wasReloadingRef = useRef(false);
-  const autoRecoveredRef = useRef(false);
-  const onReloadRef = useRef(onReload);
-  onReloadRef.current = onReload;
+  const onAutoReloadRef = useRef(onAutoReload);
+  onAutoReloadRef.current = onAutoReload;
   const [autoRecovering, setAutoRecovering] = useState(false);
   const [danmakuRevision, setDanmakuRevision] = useState(0);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
@@ -115,7 +153,7 @@ export function VideoPlayer({
     userPausedRef,
     playbackVisible,
     playbackState.videoRevision,
-    playbackState.health,
+    replaying ? null : playbackState.health,
   );
   const { stalled: streamStalled, dismiss: dismissStall } = stall;
   const recoveryKey = `${playback.platform}:${playback.roomId}`;
@@ -151,45 +189,45 @@ export function VideoPlayer({
   }, [isReloading]);
 
   useEffect(() => {
-    autoRecoveredRef.current = false;
     setAutoRecovering(false);
   }, [playback.platform, playback.roomId]);
 
+  const { needsReparse, dismissResync } = playbackState;
   // Run before paint so the manual "stalled" prompt never flashes when an
   // automatic recovery is about to start.
   useLayoutEffect(() => {
-    // 播放器致命错误会关闭卡顿检测，必须同时进入有次数限制的重新解析。
+    // 短暂缓冲只在恢复时触发一次，避免冷却结束或用户继续播放后执行过期的请求。
+    if (needsReparse) dismissResync();
     if (
-      (!streamStalled && !error && !playbackState.needsReparse) ||
+      (!streamStalled && !error && !needsReparse) ||
       isReloading ||
       playbackState.recovering ||
+      replaying ||
       userPausedRef.current
     )
       return;
-    if (autoRecoveredRef.current) {
-      setAutoRecovering(false);
-      return;
-    }
 
     // 冷却按房间记录，组件重挂载后也不会立刻再自动刷新一次。
     const now = Date.now();
-    if (!canAutoRecover(recoveryKey, now)) {
-      setAutoRecovering(false);
-      return;
+    if (streamStalled || error) {
+      if (!canAutoRecover(recoveryKey, now)) return;
+      markAutoRecovered(recoveryKey, now);
+    } else {
+      if (!canResync(recoveryKey, now)) return;
+      markResynced(recoveryKey, now);
     }
-
-    markAutoRecovered(recoveryKey, now);
-    autoRecoveredRef.current = true;
     setAutoRecovering(true);
     dismissStall();
-    onReloadRef.current();
+    onAutoReloadRef.current();
   }, [
+    dismissResync,
     dismissStall,
     error,
     isReloading,
-    playbackState.needsReparse,
+    needsReparse,
     playbackState.recovering,
     recoveryKey,
+    replaying,
     streamStalled,
     userPaused,
     userPausedRef,
@@ -199,7 +237,6 @@ export function VideoPlayer({
     if (!isReady || !isPlaying || error || isReloading || playbackState.recovering || streamStalled)
       return undefined;
     const timer = window.setTimeout(() => {
-      autoRecoveredRef.current = false;
       setAutoRecovering(false);
     }, AUTO_RECOVERY_RESET_MS);
     return () => window.clearTimeout(timer);
@@ -221,9 +258,12 @@ export function VideoPlayer({
   }
 
   useEffect(() => {
-    if (!shortcutsEnabled) return undefined;
+    if (!shortcutsEnabled && !replayKeys) return undefined;
 
     function handleKeyDown(event: KeyboardEvent): void {
+      const replayKey =
+        event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'End';
+      if (replayKey ? !replayKeys : !shortcutsEnabled) return;
       const command = getWorkspaceShortcut(event);
       if (command === 'refresh' || command === 'close-room') {
         event.preventDefault();
@@ -259,6 +299,15 @@ export function VideoPlayer({
         if (key.toLowerCase() !== 'k' && isInteractiveTarget(target)) return;
         event.preventDefault();
         togglePlayback();
+        showControls();
+        return;
+      }
+
+      if (replayKey && timeline && !isInteractiveTarget(target)) {
+        event.preventDefault();
+        if (key === 'End') timeline.goLive();
+        else if (key === 'ArrowLeft' || timeline.isActive())
+          timeline.move(key === 'ArrowLeft' ? -10 : 10);
         showControls();
         return;
       }
@@ -313,6 +362,8 @@ export function VideoPlayer({
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [
     canSolo,
+    replayKeys,
+    timeline,
     isReloading,
     muted,
     onReload,
@@ -360,7 +411,7 @@ export function VideoPlayer({
         >
           <span className="live-pill">
             <i className="live-dot" />
-            LIVE
+            {replaying ? '回看' : 'LIVE'}
           </span>
           <span className="video-room">ROOM {playback.roomId}</span>
           <LiveDurationBadge platform={playback.platform} roomId={playback.roomId} />
@@ -377,7 +428,7 @@ export function VideoPlayer({
           reconnectToken={danmakuRevision + playbackState.reconnects}
           roomId={playback.roomId}
           platform={playback.platform}
-          suspended={suppressDanmaku || !playbackVisible || userPaused}
+          suspended={replaying || suppressDanmaku || !playbackVisible || userPaused}
         />
 
         {autoRecovering && isReloading && !isReady ? (
@@ -398,9 +449,9 @@ export function VideoPlayer({
               <Icon name="alert" size={18} />
             </span>
             <div className="video-stall-copy">
-              <strong>{autoRecoveredRef.current ? '自动刷新后仍卡顿' : '直播可能卡住了'}</strong>
+              <strong>{autoRecovering ? '自动刷新后仍卡顿' : '直播可能卡住了'}</strong>
               <span>
-                {autoRecoveredRef.current
+                {autoRecovering
                   ? '已尝试自动重新加载，但画面仍未更新'
                   : `画面已超过 ${STALL_TIMEOUT_MS / 1000} 秒没有更新`}
               </span>
@@ -410,7 +461,6 @@ export function VideoPlayer({
                 type="button"
                 className="btn primary"
                 onClick={() => {
-                  autoRecoveredRef.current = false;
                   setAutoRecovering(false);
                   clearAutoRecovered(recoveryKey);
                   stall.dismiss();
@@ -465,6 +515,16 @@ export function VideoPlayer({
           </button>
         ) : null}
 
+        {canReplay && timeline && isReady && (
+          <ReplayControls
+            key={playbackState.videoRevision}
+            timeline={timeline}
+            playback={playback}
+            visible={controls.visible}
+            replaying={replaying}
+            onShow={showControls}
+          />
+        )}
         <div
           className={`video-bottomline${controls.visible ? ' is-visible' : ''}`}
           onClick={(event) => event.stopPropagation()}
@@ -632,6 +692,20 @@ export function VideoPlayer({
         <PlaybackDiagnostics
           videoRef={videoRef}
           health={playbackState.health}
+          audioAdvanceMs={playbackState.audioAdvanceMs}
+          onAudioAdvance={(ms) => {
+            requestedAdvance.current = ms;
+            onReload();
+          }}
+          canCalibrate={
+            isReady &&
+            !isReloading &&
+            !playbackState.recovering &&
+            !userPaused &&
+            !replaying &&
+            !error
+          }
+          calibrationError={resolveError ?? playbackState.replacementError}
           playback={playbackState.activePlayback ?? playback}
           status={playbackStatus}
           reconnects={playbackState.reconnects}

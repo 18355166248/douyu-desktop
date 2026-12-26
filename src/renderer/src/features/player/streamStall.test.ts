@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   AUTO_RECOVERY_RESET_MS,
   canAutoRecover,
+  canResync,
   clearAutoRecovered,
   hasStreamStalled,
   markAutoRecovered,
+  markResynced,
   STALL_TIMEOUT_MS,
 } from './streamStall';
 
@@ -25,6 +27,21 @@ describe('stream stall detection', () => {
 });
 
 describe('automatic recovery cooldown', () => {
+  it('同一房间换流后保留一次断流恢复机会，断流恢复后同时限制两类重试', () => {
+    const room = 'douyu:cooldown-resync';
+    markResynced(room, 1000);
+    expect(canResync(room, 2000)).toBe(false);
+    expect(canResync('douyu:other', 2000)).toBe(true);
+    expect(canAutoRecover(room, 2000)).toBe(true);
+    markAutoRecovered(room, 2000);
+    expect(canAutoRecover(room, 3000)).toBe(false);
+    expect(canResync(room, 1000 + AUTO_RECOVERY_RESET_MS)).toBe(false);
+    expect(canResync(room, 2000 + AUTO_RECOVERY_RESET_MS)).toBe(true);
+    markResynced(room, 90_000);
+    clearAutoRecovered(room);
+    expect(canResync(room, 90_001)).toBe(true);
+  });
+
   it('allows one recovery per room and blocks repeats inside the window', () => {
     const room = 'douyu:cooldown-a';
     expect(canAutoRecover(room, 1_000)).toBe(true);
