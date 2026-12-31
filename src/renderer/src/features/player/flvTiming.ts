@@ -57,11 +57,16 @@ export function observeFlvTiming(
   video: HTMLVideoElement,
   url: string,
   report: (gap: AudioGap) => void,
+  onFiltered: ((count: number) => void) | undefined,
   onAudioBuffer: (buffer: SourceBuffer | undefined) => void,
 ): () => void {
   let worker: Worker | undefined;
   let sampleRate: number | undefined;
   const receive = ({ data }: MessageEvent): void => {
+    if (data?.msg === 'douyu_aac_fill' && Number.isSafeInteger(data.data) && data.data > 0) {
+      onFiltered?.(data.data);
+      return;
+    }
     if (data?.msg !== 'logcat_callback' || data.data?.type !== 'warn') return;
     const message = data.data.logcat;
     if (typeof message !== 'string') return;

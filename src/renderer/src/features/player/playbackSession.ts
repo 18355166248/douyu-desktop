@@ -17,6 +17,7 @@ interface PlaybackSessionOptions {
   onRecovering?: (message: string) => void;
   onPlayRejected?: () => void;
   onAudioGap?: (gap: AudioGap) => void;
+  onFilteredAac?: (count: number) => void;
   // A visible session can delegate recovery to a second media element.
   onRecoveryRequired?: (message: string, cause?: RecoveryCause) => void;
 }
@@ -239,22 +240,24 @@ export function attachPlayback(
         initialBufferChecked = false;
         // 重连时重建 MSE，避免把新连接的时间戳接到旧音视频缓冲上。
         destroyPlayers();
+        const config: mpegts.Config & { filterDouyuAac: boolean } = {
+          filterDouyuAac: playback.platform === 'douyu',
+          enableWorker: true,
+          // 直播稳定性优先：保留网络抖动缓冲，单位为字节。
+          enableStashBuffer: true,
+          stashInitialSize: 128 * 1024,
+          // 支持回看的播放器在 timeupdate 中按播放模式追帧，避免库强制跳回直播。
+          liveBufferLatencyChasing: !options.replay,
+          autoCleanupMinBackwardDuration: REPLAY_SECONDS + 5,
+          autoCleanupMaxBackwardDuration: REPLAY_SECONDS + 15,
+          liveBufferLatencyMaxLatency: 8,
+          liveBufferLatencyMinRemain: 2,
+          lazyLoad: false,
+          autoCleanupSourceBuffer: true,
+        };
         const player = mpegts.createPlayer(
           { type: 'flv', isLive: true, url: playback.url },
-          {
-            enableWorker: true,
-            // 直播稳定性优先：保留网络抖动缓冲，单位为字节。
-            enableStashBuffer: true,
-            stashInitialSize: 128 * 1024,
-            // 支持回看的播放器在 timeupdate 中按播放模式追帧，避免库强制跳回直播。
-            liveBufferLatencyChasing: !options.replay,
-            autoCleanupMinBackwardDuration: REPLAY_SECONDS + 5,
-            autoCleanupMaxBackwardDuration: REPLAY_SECONDS + 15,
-            liveBufferLatencyMaxLatency: 8,
-            liveBufferLatencyMinRemain: 2,
-            lazyLoad: false,
-            autoCleanupSourceBuffer: true,
-          },
+          config,
         );
         flv = player;
         const reconnect = (message: string, cause: RecoveryCause): void => {
@@ -307,6 +310,7 @@ export function attachPlayback(
             video,
             playback.url,
             options.onAudioGap,
+            options.onFilteredAac,
             applyAdvance,
           );
         }

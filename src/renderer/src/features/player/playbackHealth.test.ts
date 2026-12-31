@@ -158,6 +158,7 @@ describe('播放时间戳与视频帧联合检测', () => {
     }
     health.frame(9000, 9000, 0);
     expect(health.audio.adjustedMs).toBe(21);
+    expect(health.audio.droppedAacFrames).toBe(3);
     health.frame(100_000, 100_000, 0);
     expect(health.audio.adjustedMs).toBe(0);
     expect(reasons).toEqual([]);
@@ -188,6 +189,7 @@ describe('播放时间戳与视频帧联合检测', () => {
       health.frame(time, time, 8);
     }
     expect(health.audio.adjustedMs).toBe(0);
+    expect(health.audio.droppedAacFrames).toBe(64);
     expect(reasons).toEqual([]);
     health.audioGap(65_000, { atMs: 65_000, correctionMs: 500, adjustedMs: 488 }, false);
     health.frame(65_500, 65_500, 5);

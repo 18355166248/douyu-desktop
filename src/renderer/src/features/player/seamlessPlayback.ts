@@ -387,6 +387,9 @@ export class SeamlessPlayback {
       // The hidden video decodes muted even while the visible player is paused.
       isUserPaused: () => this.active === session && this.options.isUserPaused(),
       onRecoveryRequired: fail,
+      onFilteredAac: (count) => {
+        session.health.audio.filteredAacPackets = count;
+      },
       onAudioGap: (gap) => {
         if (current()) {
           session.health.audioGap(

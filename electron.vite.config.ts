@@ -7,6 +7,7 @@ import type { Plugin } from 'vite';
 import { version } from './package.json';
 import notes from './build/release-notes.json';
 import type { BuildInfo } from './src/shared/buildInfo';
+import { mpegtsPlugin } from './scripts/mpegtsPlugin';
 
 function readGit(args: string[]): string | null {
   try {
@@ -100,6 +101,6 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src'),
       },
     },
-    plugins: [react(), buildInfoPlugin()],
+    plugins: [react(), buildInfoPlugin(), mpegtsPlugin()],
   },
 });

@@ -18,6 +18,8 @@ interface PendingGap extends AudioGap {
 /** 将解封装时的音频修正与同一时间点实际呈现的视频帧配对。 */
 export class AudioTimeline {
   lastGapMs: number | null = null;
+  filteredAacPackets = 0;
+  droppedAacFrames = 0;
   private interruptionAt = -Infinity;
   private lastPts: number | null = null;
   private frameDuration = 33;
@@ -53,6 +55,8 @@ export class AudioTimeline {
   }
 
   record(now: number, gap: AudioGap, deferred: boolean): void {
+    // 单次丢帧日志计一次，不能把重复包含后续帧的时间戳差值当作丢帧时长。
+    if (gap.adjustedMs !== undefined && gap.adjustedMs < 0) this.droppedAacFrames++;
     if (gap.adjustedMs === undefined && Math.abs(gap.correctionMs) < SINGLE_GAP_MS) return;
     const last = this.pending.at(-1);
     if (last && last.atMs === gap.atMs && last.correctionMs < 0 && gap.correctionMs < 0) {

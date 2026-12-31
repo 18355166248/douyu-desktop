@@ -48,6 +48,8 @@ export function PlaybackDiagnostics({
     lag: null as number | null,
     gap: null as number | null,
     adjusted: 0,
+    filteredAac: 0,
+    droppedAac: 0,
     waits: 0,
     seeks: 0,
   });
@@ -66,6 +68,8 @@ export function PlaybackDiagnostics({
         lag: video.paused ? null : (health?.frameLagMs ?? null),
         gap: health?.audio.lastGapMs ?? null,
         adjusted: health?.audio.adjustedMs ?? 0,
+        filteredAac: health?.audio.filteredAacPackets ?? 0,
+        droppedAac: health?.audio.droppedAacFrames ?? 0,
         waits: health?.waits ?? 0,
         seeks: health?.seeks ?? 0,
       });
@@ -169,7 +173,7 @@ export function PlaybackDiagnostics({
             <dd>{sample.lag === null ? '等待采样' : sample.lag + ' ms'}</dd>
           </div>
           <div>
-            <dt>丢帧数 / 总帧数</dt>
+            <dt>视频丢帧数 / 总帧数</dt>
             <dd>
               {sample.dropped} / {sample.frames}（
               {sample.frames ? ((100 * sample.dropped) / sample.frames).toFixed(2) : '0'}%）
@@ -187,6 +191,18 @@ export function PlaybackDiagnostics({
               {sample.gap === null ? '未记录' : sample.gap + ' ms / ' + sample.adjusted + ' ms'}
             </dd>
           </div>
+          {playback.platform === 'douyu' && playback.format === 'flv' && (
+            <>
+              <div>
+                <dt>已过滤 AAC 填充包</dt>
+                <dd>{sample.filteredAac} 个</dd>
+              </div>
+              <div>
+                <dt>重封装丢弃的 AAC 帧</dt>
+                <dd>{sample.droppedAac} 帧</dd>
+              </div>
+            </>
+          )}
           <div>
             <dt>播放源更新</dt>
             <dd>{reparses} 次</dd>
@@ -197,7 +213,8 @@ export function PlaybackDiagnostics({
           </div>
         </dl>
         <p>
-          画面滞后反映渲染进度。音频修正记录补帧和丢帧，无法直接测量口型与声音的差值。重连与播放源更新按本次打开房间累计。
+          画面滞后反映画面与播放时钟的差值。AAC
+          统计按当前连接累计，填充包不含声音采样。重连与播放源更新按本次打开房间累计。
         </p>
       </section>
     </div>,
