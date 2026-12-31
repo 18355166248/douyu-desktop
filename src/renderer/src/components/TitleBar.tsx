@@ -87,7 +87,6 @@ export function TitleBar({ children }: TitleBarProps): React.JSX.Element {
         <AppLogo className="titlebar-mark" />
         <div className="titlebar-brand-text">
           <strong>斗鱼多屏</strong>
-          <span>MULTIVIEW</span>
         </div>
       </div>
       <div className="titlebar-app">{children}</div>
@@ -113,33 +112,41 @@ export function TitleBar({ children }: TitleBarProps): React.JSX.Element {
         >
           <Icon name={mode.compact ? 'exitCompact' : 'enterCompact'} size={15} />
         </button>
-        <button
-          type="button"
-          className="titlebar-button"
-          onClick={() => window.api.window.minimize()}
-          aria-label="最小化窗口"
-          title="最小化"
-        >
-          <Icon name="minimize" size={15} />
-        </button>
-        <button
-          type="button"
-          className="titlebar-button"
-          onClick={toggleMaximize}
-          aria-label={maximized ? '还原窗口' : '最大化窗口'}
-          title={maximized ? '还原' : '最大化'}
-        >
-          <Icon name={maximized ? 'restore' : 'maximize'} size={14} />
-        </button>
-        <button
-          type="button"
-          className="titlebar-button titlebar-close"
-          onClick={() => window.api.window.close()}
-          aria-label="关闭窗口"
-          title="关闭"
-        >
-          <Icon name="close" size={13} />
-        </button>
+        <div className="window-tools" role="group" aria-label="窗口控制">
+          <button
+            type="button"
+            data-action="minimize"
+            onClick={() => window.api.window.minimize()}
+            aria-label="最小化窗口"
+            title="最小化"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.5 8h9" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            data-action="toggleMaximize"
+            onClick={toggleMaximize}
+            aria-label={maximized ? '还原窗口' : '最大化窗口'}
+            title={maximized ? '还原' : '最大化'}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d={maximized ? 'M3 6.5h3.5V3m3 10V9.5H13' : 'M3 7V3h4m2 10h4V9'} />
+            </svg>
+          </button>
+          <button
+            type="button"
+            data-action="close"
+            onClick={() => window.api.window.close()}
+            aria-label="关闭窗口"
+            title="关闭"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8m0-8-8 8" />
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
   );

@@ -219,9 +219,6 @@
   .titlebar-app {
     gap: 3px;
   }
-  .titlebar-button {
-    width: 34px;
-  }
   .titlebar-immersive span {
     display: none;
   }

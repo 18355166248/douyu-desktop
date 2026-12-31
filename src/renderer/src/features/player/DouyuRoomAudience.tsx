@@ -71,8 +71,9 @@ export function DouyuRoomAudience({ roomId }: { roomId: string }): React.JSX.Ele
           ref={rankingToggleRef}
           type="button"
           className={`room-ranking-toggle${expanded ? ' is-expanded' : ''}`}
+          title="查看日活跃、周活跃和总活跃榜及贡献值"
           aria-expanded={expanded}
-          aria-controls={panelId}
+          aria-controls={expanded ? panelId : undefined}
           onClick={() => setExpanded((value) => !value)}
         >
           活跃榜

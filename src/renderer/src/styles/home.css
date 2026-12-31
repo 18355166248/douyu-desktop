@@ -2,10 +2,11 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
   min-width: 0;
   min-height: 0;
-  padding: 10px 16px 24px;
+  padding: 18px 22px 28px;
+  background: #0c1017;
   overflow-y: auto;
   scrollbar-color: #2c3742 transparent;
   scrollbar-width: thin;
@@ -23,7 +24,7 @@
   min-width: 0;
   flex: 1;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 12px;
 }
 
 .home-history-button {
@@ -38,7 +39,7 @@
   border-radius: 9px;
   background: rgb(20 27 34 / 52%);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
   cursor: pointer;
@@ -128,42 +129,40 @@
 
 .home-stats span {
   display: flex;
-  min-width: 0;
   align-items: baseline;
   justify-content: center;
-  gap: 5px;
-  padding: 6px 9px;
-  border: 1px solid var(--line-soft);
-  border-radius: 9px;
-  background: rgb(20 27 34 / 52%);
-  color: var(--dim);
-  font-size: 9.5px;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px 12px;
+  color: #a5b0bf;
+  font-size: 12px;
   white-space: nowrap;
 }
-
+.home-stats span + span {
+  border-left: 1px solid #ffffff10;
+}
 .home-stats strong {
-  color: var(--text);
-  font-size: 15px;
+  color: #f3f5fa;
+  font-size: 20px;
   font-variant-numeric: tabular-nums;
-  font-weight: 750;
+  font-weight: 650;
   line-height: 1.2;
 }
 
 .home-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   flex: none;
-  padding: 14px;
-  border: 1px solid var(--line-soft);
-  border-radius: 16px;
-  background: rgb(16 21 27 / 62%);
+  padding: 18px;
+  border: 1px solid #ffffff0d;
+  border-radius: 18px;
+  background: #121923;
 }
 
 .home-special-section {
   border-color: rgb(255 107 53 / 20%);
-  background:
-    linear-gradient(120deg, rgb(255 107 53 / 5%), transparent 46%), rgb(16 21 27 / 68%);
+  background: linear-gradient(120deg, rgb(255 107 53 / 5%), transparent 46%), rgb(16 21 27 / 68%);
 }
 
 .home-section-head {
@@ -190,15 +189,15 @@
   align-items: center;
   gap: 4px;
   color: var(--dim);
-  font-size: 7.5px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.16em;
 }
 
 .home-section h3 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 720;
+  font-size: 18px;
+  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
@@ -401,7 +400,7 @@
   border-radius: 4px;
   background: rgb(8 10 13 / 78%);
   color: #8ee6b0;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.05em;
   line-height: 1.2;
@@ -647,4 +646,19 @@
   .home-skeleton-list {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.is-compact-window .home-stats span {
+  padding: 5px 2px;
+  font-size: 11px;
+  gap: 4px;
+}
+.is-compact-window .home-stats strong {
+  font-size: 15px;
+}
+.is-compact-window .home-page {
+  gap: 10px;
+}
+.is-compact-window .home-section {
+  padding: 12px;
 }

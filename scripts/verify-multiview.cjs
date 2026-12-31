@@ -127,6 +127,12 @@ async function verify(win, page, rooms) {
       if (await js(condition)) return;
       await wait(150);
     }
+    console.error(
+      await js(`[...document.querySelectorAll('.player-card')].map(c => ({
+      room: c.dataset.room, time: c.querySelector('video')?.currentTime,
+      state: c.querySelector('.video-shell')?.innerText.slice(0, 150),
+    }))`),
+    );
     throw new Error('等待超时 ' + condition);
   }
   async function click(selector) {
@@ -155,10 +161,72 @@ async function verify(win, page, rooms) {
   }
   const cards = () => js('[...document.querySelectorAll(".player-card")].map(c=>c.dataset.room)');
   const audio = () => js('[...document.querySelectorAll(".player-card video")].map(v=>v.muted)');
+  const bothPlaying =
+    'document.querySelectorAll(".player-card video").length===2 && [...document.querySelectorAll(".player-card video")].every(v=>v.currentTime>0)';
   const zoomed = () => js('document.querySelectorAll(".player-card[hidden]").length');
+  async function verifyAudience(count) {
+    const stats = await js(`
+      [...document.querySelectorAll('.player-card:not([hidden])')].map(card => {
+        const bounds = card.getBoundingClientRect();
+        const items = [...card.querySelectorAll('.room-audience-metric, .room-ranking-toggle')];
+        return {
+          room: card.dataset.room,
+          videoHeight: card.querySelector('.video-shell').clientHeight,
+          labels: items.map(item => item.querySelector('dt')?.textContent ?? item.textContent),
+          visible: items.every(item => {
+            const rect = item.getBoundingClientRect();
+            return item.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              rect.left >= bounds.left && rect.right <= bounds.right &&
+              rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+          }),
+        };
+      })`);
+    assert.equal(stats.length, count);
+    for (const { room, labels, visible, videoHeight } of stats) {
+      assert.deepEqual(labels, ['贵宾', '钻石粉丝', '活跃榜'], room);
+      assert.ok(visible, room + ' 的统计被隐藏或裁切');
+      assert.ok(videoHeight > 0, room + ' 没有保留播放空间');
+    }
+  }
+  async function openRanking(selector) {
+    const point = await js(`(() => {
+      const button = document.querySelector('${selector} .room-ranking-toggle');
+      button.scrollIntoView({ block: 'nearest' });
+      const rect = button.getBoundingClientRect();
+      return { x: Math.floor(rect.x + rect.width / 2), y: Math.floor(rect.y + rect.height / 2) };
+    })()`);
+    page.sendInputEvent({ type: 'mouseMove', ...point });
+    await wait(200);
+    for (const type of ['mouseDown', 'mouseUp']) {
+      page.sendInputEvent({ type, button: 'left', ...point, clickCount: 1 });
+    }
+    await until(`!!document.querySelector('${selector} .room-ranking-toggle[aria-expanded=true]')`);
+  }
   const preference = (n) =>
     click('.playback-preferences:first-of-type label:nth-of-type(' + n + ') input');
   await until('!!document.querySelector("#live-tab")');
+  const screenshot = async (stage) => {
+    if (!process.env.MULTIVIEW_SCREENSHOTS) return;
+    const shot = await page.capturePage();
+    fs.writeFileSync(path.join(process.env.MULTIVIEW_SCREENSHOTS, stage + '.png'), shot.toPNG());
+  };
+  if (!process.env.MULTIVIEW_RESYNC && !process.env.MULTIVIEW_REPLAY) {
+    await until('!!document.querySelector(".window-tools")');
+    assert.equal(win.isMenuBarVisible(), false);
+    if (win.isMaximized()) win.unmaximize();
+    await until('!!document.querySelector("[aria-label=最大化窗口]")');
+    await click('.window-tools [data-action="toggleMaximize"]');
+    await until('!!document.querySelector("[aria-label=还原窗口]")');
+    assert.ok(win.isMaximized());
+    await click('.window-tools [data-action="toggleMaximize"]');
+    await until('!!document.querySelector("[aria-label=最大化窗口]")');
+    assert.ok(!win.isMaximized());
+    await click('.window-tools [data-action="minimize"]');
+    assert.ok(win.isMinimized());
+    win.restore();
+    await until('document.visibilityState==="visible"');
+    await screenshot('live-home');
+  }
   await click('#live-tab');
   await click('.titlebar-switch');
   if (process.env.MULTIVIEW_RESYNC) {
@@ -197,14 +265,35 @@ async function verify(win, page, rooms) {
   await press('Tab');
   await until(listed);
   await select(0);
+  await verifyAudience(1);
   await select(1);
   assert.equal((await cards()).length, 2, '请核对测试房间的开播状态');
-  await until('[...document.querySelectorAll("video")].filter(v=>v.currentTime>0).length===2');
+  await verifyAudience(2);
+  await until(bothPlaying);
   await select(1);
   assert.equal((await cards()).length, 2);
+  await until(
+    '[...document.querySelectorAll(".player-card")].some(card => card.querySelectorAll(".room-audience-metric:not(.is-unavailable)").length === 2)',
+  );
+  await screenshot('audience-duo');
+  await openRanking('.player-card:first-child');
+  for (const [index, label] of ['日活跃', '周活跃', '总活跃'].entries()) {
+    await click(`.room-ranking-tabs button:nth-child(${index + 1})`);
+    assert.equal(
+      await js('document.querySelector(".room-ranking-tabs [aria-selected=true]").textContent'),
+      label,
+    );
+    await until(
+      '!!document.querySelector(".room-ranking-table tbody tr") || document.querySelector(".room-ranking-empty")?.textContent === "暂无用户上榜"',
+    );
+    await screenshot('audience-ranking-' + index);
+  }
+  await press('Escape');
+  await until('!document.querySelector(".room-rankings")');
   for (const width of [1100, 1251, 1350, 1440]) {
     win.setSize(width, 800);
     await wait(160);
+    await verifyAudience(2);
     assert.ok(
       await js(
         `document.querySelector('.titlebar-clear').getBoundingClientRect().right<=document.querySelector('.titlebar-scenes').getBoundingClientRect().left && document.querySelector('.room-field').offsetWidth>90`,
@@ -239,13 +328,14 @@ async function verify(win, page, rooms) {
   await until('document.querySelector(".player-card:first-child .video-select").value==="3"');
   await click('.main-room-button');
   await until('document.querySelector(".player-card:nth-child(2) .video-select").value==="3"');
-  await until(
-    'document.querySelectorAll(".player-card video").length===2 && [...document.querySelectorAll(".player-card video")].every(v=>v.currentTime>0)',
-  );
+  await until(bothPlaying);
   await press('Escape');
   await js('window.initialVideos=[...document.querySelectorAll(".video-media video")]');
   await doubleClick();
   assert.equal(await zoomed(), 1);
+  await verifyAudience(1);
+  assert.ok(await js('!document.querySelector(".player-card[hidden] .room-audience")'));
+  await screenshot('audience-single');
   assert.deepEqual(await audio(), [true, false]);
   assert.ok(
     await js(
@@ -254,6 +344,7 @@ async function verify(win, page, rooms) {
   );
   await doubleClick();
   assert.equal(await zoomed(), 0);
+  await verifyAudience(2);
   assert.deepEqual(await audio(), [false, true]);
   await doubleClick();
   await press('Escape');
@@ -262,9 +353,27 @@ async function verify(win, page, rooms) {
   console.log('双击、Esc、主画面声音、弹幕和画质联动通过');
   await click('.layout-switch button:first-child');
   await until('document.querySelector(".player-card:nth-child(2) .video-select").value==="0"');
+  await until(bothPlaying);
   await press('B');
   await until('!!document.querySelector(".station-row")');
   await click('.video-solo-button');
+  await until(
+    'document.querySelector(".player-card:first-child .room-sound").dataset.solo === "true"',
+  );
+  const soloAudio = await audio();
+  await screenshot('live-solo');
+  await js('window.beforeDetails=[...document.querySelectorAll(".video-media video")]');
+  await js('document.querySelector(".player-card:nth-child(2) .room-details-toggle").focus()');
+  await until(
+    'document.querySelector(".player-card:nth-child(2)").dataset.keyboardActive === "true"',
+  );
+  assert.deepEqual(await audio(), soloAudio, '移动操作焦点不能切换独听音源');
+  await click('.player-card:nth-child(2) .room-details-toggle');
+  await until('!!document.querySelector(".room-details .room-facts")');
+  await verifyAudience(2);
+  await press('Escape');
+  await until('!document.querySelector(".room-details")');
+  assert.ok(await js('beforeDetails.every(v=>v.isConnected)'));
   const before = await cards();
   await js(`(()=>{
    const from=document.querySelectorAll('.station-row')[2];
@@ -296,6 +405,15 @@ async function verify(win, page, rooms) {
   }
   const full = await cards();
   assert.equal(full.length, 6, '请核对七个测试房间的开播状态');
+  await until(
+    '[...document.querySelectorAll(".player-card")].every(card => card.querySelector(".room-audience-metric:not(.is-unavailable)"))',
+  );
+  await verifyAudience(6);
+  await screenshot('audience-six');
+  win.setSize(1100, 700);
+  await wait(300);
+  await verifyAudience(6);
+  await screenshot('audience-narrow');
   await select(rooms.length);
   await until('!!document.querySelector("[aria-label=返回换台列表]")');
   await select(0);
@@ -305,6 +423,41 @@ async function verify(win, page, rooms) {
   await until('!!document.querySelector("[aria-label=返回换台列表]")');
   await select(0);
   assert.deepEqual(await cards(), [before[1], ...full.slice(1)]);
+  await verifyAudience(6);
+  await press('Escape');
+  await click('.layout-switch button:last-child');
+  await until('!document.querySelector(".toast-card")');
+  await verifyAudience(6);
+  await screenshot('audience-focus');
+  await click('#home-tab');
+  await until('!document.querySelector(".room-audience")');
+  await click('#live-tab');
+  await verifyAudience(6);
+  await click('#yuba-tab');
+  await until('!!document.querySelector(".workspace.is-yuba-split")');
+  await screenshot('audience-split');
+  await verifyAudience(6);
+  await openRanking('.player-card.focus-slot-under-1');
+  await press('Escape');
+  await click('#live-tab');
+  await click('[aria-label="进入小窗"]');
+  await until('document.documentElement.classList.contains("is-compact-window")');
+  await screenshot('audience-compact');
+  await verifyAudience(6);
+  await openRanking('.player-card:last-child');
+  await press('Escape');
+  await click('[aria-label="退出小窗"]');
+  await until('!document.documentElement.classList.contains("is-compact-window")');
+  await click('.titlebar-immersive');
+  await until('!!document.querySelector(".is-immersive")');
+  await screenshot('audience-immersive');
+  await verifyAudience(6);
+  await openRanking('.player-card.focus-slot-side-1');
+  await press('Escape');
+  await until(
+    '!document.querySelector(".room-rankings") && !!document.querySelector(".is-immersive")',
+  );
+  console.log('各房间贵宾、钻石粉丝和活跃榜显示及交互通过');
   console.log('抽屉添加、重复定位、拖拽、独听、六路替换与失败保留通过');
 }
 

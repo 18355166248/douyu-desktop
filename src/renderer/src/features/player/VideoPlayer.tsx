@@ -571,11 +571,11 @@ export function VideoPlayer({
               type="button"
               className={`icon-btn video-solo-button${isSolo ? ' is-active' : ''}`}
               onClick={onToggleSolo}
-              aria-label={isSolo ? '取消独奏' : '静音其他直播间'}
+              aria-label={isSolo ? '取消独听' : '独听当前直播间'}
               aria-keyshortcuts="S"
               aria-pressed={isSolo}
               title={
-                isSolo ? '取消独奏，恢复其他直播间声音 (S)' : '静音其他直播间，只保留当前声音 (S)'
+                isSolo ? '取消独听，恢复其他直播间声音 (S)' : '静音其他直播间，只保留当前声音 (S)'
               }
             >
               <Icon name="headphones" size={17} />

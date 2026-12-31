@@ -86,6 +86,7 @@ export function StreamGrid({
       (node) => node.dataset.room === located.key,
     );
     tile?.scrollIntoView({ block: 'nearest' });
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     tile?.animate(
       [
         { outline: '3px solid #ff8a4c', outlineOffset: '-3px' },

@@ -159,6 +159,42 @@ export function DanmakuSettingsPanel({
         </div>
 
         <div className="ds-section">
+          <div className="ds-section-head">
+            <span>快速调整</span>
+            <small>仅调整密度、字号、区域和透明度</small>
+          </div>
+          <div className="ds-segments" role="group" aria-label="弹幕显示预设">
+            {(
+              [
+                {
+                  label: '少遮挡',
+                  patch: { area: 'quarter', density: 3, fontScale: 90, opacity: 75 },
+                },
+                { label: '均衡', patch: { area: 'top', density: 5, fontScale: 100, opacity: 90 } },
+                {
+                  label: '全屏',
+                  patch: { area: 'full', density: 6, fontScale: 100, opacity: 100 },
+                },
+              ] as const
+            ).map(({ label, patch }) => {
+              const selected =
+                settings.area === patch.area &&
+                settings.density === patch.density &&
+                settings.fontScale === patch.fontScale &&
+                settings.opacity === patch.opacity;
+              return (
+                <button
+                  type="button"
+                  key={label}
+                  className={`ds-segment${selected ? ' is-on' : ''}`}
+                  aria-pressed={selected}
+                  onClick={() => update(patch)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
           <SliderRow
             label="弹幕速度"
             value={settings.speed}

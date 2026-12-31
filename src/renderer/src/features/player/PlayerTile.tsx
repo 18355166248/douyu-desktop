@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon';
 import { platformLabel, streamKey } from '../../lib/streamIdentity';
 import { ClearBackpackButton } from './ClearBackpackButton';
 import { RoomAudience } from './RoomAudience';
+import { RoomDetails } from './RoomDetails';
 import { roomAudienceKey } from './useRoomAudience';
 import { roomLiveStatusKey } from './useRoomLiveStatus';
 import type { StreamResolveOptions } from './useStreamGrid';
@@ -93,6 +94,14 @@ export function PlayerTile({
   const queryClient = useQueryClient();
   const anchorName = playback.anchorName?.trim() || `${platformLabel(playback.platform)}主播`;
   const [resumeToken, setResumeToken] = useState(0);
+  const silent = muted || volume === 0;
+  const soundLabel = isSolo ? (silent ? '独听 · 静音' : '独听') : silent ? '静音' : '有声';
+  const soundAction = canSolo ? (isSolo ? '取消独听' : '独听此路') : muted ? '取消静音' : '静音';
+  const soundIcon = isSolo ? 'headphones' : silent ? 'volumeOff' : 'volume';
+  const roomVisible = playbackVisible && !concealed;
+  const audience = roomVisible && playback.platform === 'douyu' && (
+    <RoomAudience platform={playback.platform} roomId={playback.roomId} />
+  );
 
   function reloadPlaybackAndAudience(): void {
     // 刷新前先解开暂停：手动刷新意味着“重新连上并继续看”。
@@ -112,6 +121,8 @@ export function PlayerTile({
         gridSlot ? ` focus-slot-${gridSlot}` : ''
       }`}
       data-room={streamKey(playback)}
+      data-keyboard-active={compact && shortcutsEnabled}
+      aria-label={`${anchorName}，${soundLabel}${compact && shortcutsEnabled ? '，当前操作' : ''}`}
       hidden={concealed}
       onPointerEnter={(event) => {
         onActivate?.();
@@ -162,23 +173,28 @@ export function PlayerTile({
     >
       <header className="player-head">
         <div className="player-title">
-          <span className="live-pill">
-            <i className="live-dot" />
-            LIVE
-          </span>
-          <div>
-            <h2 title={playback.title || `房间 ${playback.roomId}`}>
-              {playback.title || `房间 ${playback.roomId}`}
-            </h2>
-            <p title={`${anchorName} · 房间 ${playback.roomId}`}>
-              {anchorName} · 房间 {playback.roomId}
-            </p>
-          </div>
+          <span className="live-dot" aria-hidden="true" />
+          <h2 title={`${anchorName} · ${platformLabel(playback.platform)} ${playback.roomId}`}>
+            {anchorName}
+          </h2>
+          {!compact && <p title={playback.title}>{playback.title || `房间 ${playback.roomId}`}</p>}
         </div>
 
-        {playback.platform === 'douyu' ? (
-          <RoomAudience platform={playback.platform} roomId={playback.roomId} />
-        ) : null}
+        {!immersive && audience}
+
+        <button
+          className="room-sound"
+          type="button"
+          data-solo={isSolo}
+          data-muted={silent}
+          aria-label={`${anchorName}，${soundLabel}，${soundAction}`}
+          aria-pressed={canSolo ? isSolo : muted}
+          title={`${soundAction}（${canSolo ? 'S' : 'M'}）`}
+          onClick={canSolo ? onToggleSolo : onToggleMute}
+        >
+          <Icon name={soundIcon} size={15} />
+          <span>{soundLabel}</span>
+        </button>
 
         <div className="player-actions">
           {zoomed && (
@@ -220,9 +236,7 @@ export function PlayerTile({
               <Icon name="grip" size={15} />
             </button>
           ) : null}
-          <span className="tag">{platformLabel(playback.platform)}</span>
-          <span className="tag">{playback.quality}</span>
-          <span className="tag">{playback.format.toUpperCase()}</span>
+          {!immersive && roomVisible && <RoomDetails playback={playback} />}
           {isMain ? <span className="player-main-badge">主画面</span> : null}
           {playback.platform === 'douyu' ? (
             <ClearBackpackButton
@@ -271,8 +285,20 @@ export function PlayerTile({
         </div>
       </header>
 
-      {playback.platform === 'douyu' ? null : (
-        <RoomAudience platform={playback.platform} roomId={playback.roomId} />
+      {immersive && (
+        <div className="immersive-info">
+          {canSolo && (
+            <div className="immersive-sound" data-solo={isSolo} data-muted={silent}>
+              <Icon name={soundIcon} size={14} />
+              <span>{soundLabel}</span>
+            </div>
+          )}
+          {audience}
+          <div className="immersive-anchor" title={`${anchorName} · 房间 ${playback.roomId}`}>
+            <strong>{anchorName}</strong>
+            <span>房间 {playback.roomId}</span>
+          </div>
+        </div>
       )}
 
       <VideoPlayer
@@ -303,13 +329,6 @@ export function PlayerTile({
         onStop={onStop}
         onReplace={onReplace}
       />
-
-      {immersive ? (
-        <div className="immersive-anchor" title={`${anchorName} · 房间 ${playback.roomId}`}>
-          <strong>{anchorName}</strong>
-          <span>房间 {playback.roomId}</span>
-        </div>
-      ) : null}
     </section>
   );
 }

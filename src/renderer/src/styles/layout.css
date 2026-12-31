@@ -10,19 +10,19 @@
   position: relative;
   z-index: 30;
   display: flex;
-  height: 44px;
+  height: 52px;
   flex: none;
   align-items: stretch;
   overflow: visible;
   border-bottom: 1px solid var(--line-soft);
-  background: linear-gradient(180deg, #0d1116, #090c10);
+  background: #10151d;
   -webkit-app-region: drag;
   user-select: none;
 }
 
 .titlebar-brand {
   display: flex;
-  min-width: 142px;
+  min-width: 136px;
   flex: none;
   align-items: center;
   gap: 8px;
@@ -32,8 +32,8 @@
 
 .titlebar-mark {
   display: block;
-  width: 25px;
-  height: 25px;
+  width: 29px;
+  height: 29px;
   flex: none;
   object-fit: contain;
 }
@@ -47,20 +47,13 @@
 
 .titlebar-brand-text strong {
   color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
-.titlebar-brand-text span {
-  color: var(--dim);
-  font-size: 7.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
 }
 
 .titlebar-drag {
-  width: 12px;
+  width: clamp(6px, 1vw, 18px);
   flex: none;
 }
 
@@ -99,12 +92,12 @@
   gap: 5px;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: rgb(255 255 255 / 3%);
+  background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
   transition:
     border-color 140ms ease,
@@ -119,9 +112,9 @@
 }
 
 .titlebar-tab.is-active {
-  border-color: rgb(255 107 53 / 24%);
-  background: linear-gradient(90deg, rgb(255 107 53 / 12%), rgb(255 107 53 / 3%));
-  color: var(--text);
+  border-color: transparent;
+  background: #3a2721;
+  color: #ffad84;
 }
 
 .titlebar-tabs {
@@ -667,38 +660,45 @@
 .titlebar-controls {
   display: flex;
   flex: none;
-  align-items: stretch;
+  align-items: center;
+  padding-right: 14px;
+  gap: 3px;
   -webkit-app-region: no-drag;
 }
-
 .titlebar-button {
   display: grid;
-  width: 46px;
-  height: 100%;
-  padding: 0;
+  width: 32px;
+  height: 32px;
   border: 0;
-  background: transparent;
-  color: var(--muted);
-  cursor: default;
+  border-radius: 9px;
+  padding: 0;
+  cursor: pointer;
   place-items: center;
-  transition:
-    background 120ms ease,
-    color 120ms ease;
+  background: transparent;
+  color: #b5c0ce;
 }
-
 .titlebar-button:hover {
-  background: rgb(255 255 255 / 7%);
-  color: var(--text);
+  color: white;
+  background: #ffffff10;
 }
-
 .titlebar-button:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -3px;
+  outline: 2px solid var(--accent);
 }
-
-.titlebar-close:hover {
-  background: #e5484d;
-  color: #fff;
+.titlebar .window-tools {
+  --win-ink: #d7e0ed;
+  --win-fill: #252f3d;
+  --win-hover: #384559;
+  --win-focus: #ffbc97;
+  padding-left: 14px;
+  margin-left: 9px;
+  border-left: 1px solid #ffffff1f;
+}
+.titlebar .window-tools path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .app-shell {
@@ -1177,7 +1177,7 @@
 .stream-grid {
   display: grid;
   flex: 1;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
   min-height: 0;
 }
@@ -2748,6 +2748,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
     grid-auto-flow: row;
+    grid-auto-rows: minmax(220px, 1fr);
+    overflow-y: auto;
   }
 
   .stream-grid.is-focus-2 > .player-card.is-main,
@@ -2770,10 +2772,6 @@
     min-height: 0;
   }
 
-  .player-card.is-compact .video-shell {
-    min-height: 220px;
-  }
-
   .danmaku-settings-panel {
     position: fixed;
     top: auto;
@@ -2783,4 +2781,93 @@
     width: auto;
     max-height: 72vh;
   }
+}
+
+.window-tools {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  color: var(--win-ink, #445269);
+}
+.window-tools > button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--win-fill, #eaeef4);
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.14s;
+}
+.window-tools > button::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+.window-tools > button > svg {
+  pointer-events: none;
+}
+.window-tools[data-inactive='true']:not(:hover) {
+  color: var(--win-muted, #748196);
+}
+.window-tools > button:hover {
+  background: var(--win-hover, #dbe6f9);
+  color: var(--win-focus, #2457b6);
+}
+.window-tools > [data-action='close']:hover {
+  background: #d83946;
+  color: #fff;
+}
+.window-tools > button:active {
+  transform: scale(0.91);
+}
+.window-tools > button:focus-visible {
+  outline: 2px solid var(--win-focus, #366fe4);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .window-tools > button {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .window-tools > button {
+    border: 1px solid ButtonText;
+  }
+}
+@media (max-width: 1300px) {
+  .titlebar .titlebar-controls {
+    padding-right: 10px;
+    gap: 2px;
+  }
+  .titlebar .window-tools {
+    margin-left: 4px;
+    padding-left: 9px;
+    gap: 6px;
+  }
+  .titlebar .titlebar-tab {
+    font-size: 12px;
+  }
+}
+.is-compact-window .titlebar-controls {
+  padding-right: 7px;
+}
+.is-compact-window .titlebar .window-tools button {
+  width: 25px;
+  height: 25px;
+}
+.is-compact-window .titlebar .titlebar-button {
+  width: 26px;
+  height: 26px;
 }
