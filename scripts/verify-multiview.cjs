@@ -110,10 +110,17 @@ if (!process.versions.electron) {
       }, fail),
     );
   });
+  app.commandLine.appendSwitch('proxy-server', 'http://127.0.0.1:1');
   require('../out/main/index.js');
 }
 
 async function verify(win, page, rooms) {
+  const { session } = require('electron');
+  for (const client of [page.session, session.fromPartition('persist:direct-test')]) {
+    for (const url of ['https://www.douyu.com/', 'wss://danmuproxy.douyu.com:8502/']) {
+      assert.equal(await client.resolveProxy(url), 'DIRECT', url);
+    }
+  }
   const js = (code) => page.executeJavaScript(code, true);
   async function until(condition) {
     for (let i = 0; i < 100; i++) {

@@ -24,6 +24,7 @@ import { chooseNewWindowBounds } from './windowPlacement';
 import { LiveReminderService } from './services/LiveReminderService';
 import { IPC } from '@shared/contracts/ipc';
 
+app.commandLine.appendSwitch('no-proxy-server');
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const MAX_APP_WINDOWS = 4;
