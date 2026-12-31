@@ -2076,15 +2076,14 @@
   }
 }
 
-.player-card[data-keyboard-active='true']::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 15;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 2px #ff9565;
-  pointer-events: none;
+.player-card.is-compact :is(.player-title h2, .immersive-anchor strong) {
+  transition: color 140ms ease;
 }
+
+.player-card[data-keyboard-active='true'] :is(.player-title h2, .immersive-anchor strong) {
+  color: var(--accent-strong);
+}
+
 .player-title .live-dot {
   flex-shrink: 0;
 }
